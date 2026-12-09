@@ -80,3 +80,4 @@ The harness scripts read these lines, so write them exactly in this form: a list
 - `- merging-deploys: no` or `yes`. Anything but `no` counts as yes. **confirm**
 - `- may-merge-deploys: yes` only if the human said the loop may merge when merging deploys. **given**
 - `- require-ci: yes`. Set `no` only for a repo with no CI. **default**
+- `- reviewer-login: <login>` when the cold reviewer posts as its own account on the repo host. Only that account's reviews then count. **given**

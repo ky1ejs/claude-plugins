@@ -47,6 +47,8 @@ rm "$(git rev-parse --path-format=absolute --git-common-dir)/loop/active"
 
 Setting `AGENT_LOOP_RUN_DIR` to a run folder also turns the hooks on, for a session that starts with it.
 
+Codex runs a plugin's hooks only after you trust them, and Cursor may not load them at all (see "Not yet verified"). So intake checks: right after writing the marker, the parent runs `git push --dry-run origin HEAD:<main>`. The hook must refuse it. If the command runs, the hooks aren't active, and the parent tells you and follows the hard stops itself until you fix it.
+
 ## Starting a run
 
 **Claude Code.** Run the parent under `/goal`, so it keeps taking turns until the condition holds:
@@ -57,7 +59,7 @@ claude -p --max-turns 200 "/goal Follow the agent-loop skill's LOOP.md in <repo>
 
 In an interactive session, `/agent-loop:loop-start <goal>` starts or resumes the run for one sitting.
 
-**Codex.** Its `/goal` works the same way: give it the condition above.
+**Codex.** Trust the plugin's hooks first: Codex skips a plugin's hooks until you do. Then its `/goal` works the same way: give it the condition above.
 
 **Cursor.** No start command yet. Ask the agent to use the `agent-loop` skill on the goal. A `stop` hook that keeps it going is planned (rule 4).
 
@@ -75,14 +77,14 @@ Hooks only bind the agents that load them. The repo host binds everyone, so set 
 | # | Rule | Built here |
 |---|---|---|
 | 1 | Hard stops on risky commands | `hard-stops.sh`: pushes to main, force-pushes off the loop prefix, branch deletes, credential files, CI and hook settings, the run's own settings, `- deny:` patterns from `GOAL.md` |
-| 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge`, `gh api …/pulls/N/merge` and MCP merge tools. Follow-up tasks and acceptance checks stay with the agent |
+| 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge` (with `-R` respected), `gh api …/pulls/N/merge` and MCP merge tools. GraphQL merge mutations and auto-merge are refused outright. Follow-up tasks and acceptance checks stay with the agent |
 | 3 | Parsed review verdict | `review-verdict.sh`, and the CI template for the repo host |
 | 9 | Ask before a merge that deploys | in `merge-gate.sh` |
 | 10 | Reviewer is read-only | Claude Code agent without edit tools, plus the hook on any agent whose type names the cold reviewer |
 | 12 | Only remove the loop's own worktrees | in `hard-stops.sh` |
 | 4 to 8, 11 | Done check, limits, model tier, author's own branch | Planned: a stop hook on `loop-status.sh` and a subagent gate. Until then the skills carry them. The hook already keeps pushes on the loop prefix, but not on the author's own branch |
 
-Shell checks match the command's text. They catch an agent's ordinary commands, not a determined bypass such as a script that pushes for it, which is why the repo host's ruleset matters.
+Shell checks split the command into words the way the shell would, through quotes, `&&`, `;`, `&`, pipes, subshells, `bash -c`, `eval` and wrappers such as `sudo` and `env`, and follow `cd` and `git -C` to find which branch a push comes from. A push from a folder the hook can't resolve is refused. They still catch an agent's ordinary commands, not a determined bypass such as a script that pushes for it, which is why the repo host's ruleset matters.
 
 ## Testing
 
@@ -136,12 +138,13 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 3. Parsed review verdict
 
-**Rule.** The loop reads the verdict and counts from the machine line at the end of the reviewer's summary, `<!-- loop-review: {"verdict": …, "blocking": N, "nonblocking": N} -->`, on the repo host, never from the reviewer's report. A missing or unparseable line counts as no verdict and the review runs again.
+**Rule.** The loop reads the verdict and counts from the machine line at the end of the reviewer's review body, `<!-- loop-review: {"verdict": …, "blocking": N, "nonblocking": N} -->`, on the repo host, never from the reviewer's report. Only reviews count, never plain PR comments, and the verdict covers only the commit it was posted on: if the PR's changes differ by merge time, the review runs again. A missing or unparseable line counts as no verdict and the review runs again.
 
-**Script.** `harness/review-verdict.sh <pr>`, used by the merge gate and the done check.
+**Script.** `harness/review-verdict.sh <pr> [dir] [owner/repo]`, used by the merge gate and the done check. With `- reviewer-login: <login>` in `GOAL.md`, only that account's reviews count.
 
-- **All three agents:** called from the merge-gate hook. No separate event needed.
-- **Repo host:** `templates/ci/loop-review.yml` runs on review and comment events, parses the latest line and sets a `loop-review` status: failing when blocking > 0 or the line is missing. Make it a required check in the ruleset.
+- **All three agents:** called from the merge-gate hook. The hook also refuses a `loop-review` line from any named agent but the cold reviewer.
+- **Repo host:** `templates/ci/loop-review.yml` runs on PR and review events, parses the latest review's line and sets a `loop-review` status: failing when blocking > 0, the line is missing, or the review was on different changes. Set the repo variable `LOOP_REVIEWER_LOGIN` to limit it to one account. Make it a required check in the ruleset.
+- **Limit:** if the author and the reviewer post as the same account, the host can't tell their reviews apart, so only the hook stands between an author and a forged verdict. Give the reviewer its own account and set `reviewer-login` for the strong version.
 
 ### 4. Done check, keep going
 
@@ -246,7 +249,7 @@ These are judgment, or need the model's own reading, so no harness enforces them
 - Claude Code: whether the `WorktreeRemove` event can block (rule 12), and whether a plugin can ship permission deny rules (rule 1).
 
 - Cursor: whether `.cursor-plugin/plugin.json` ships hooks through its `hooks` field, whether `CURSOR_PLUGIN_ROOT` is set for plugin hooks, and whether `failClosed` applies to every event in `cursor/hooks.json`. Not yet run in Cursor.
-- Codex: the hooks were written to its documented input and exit codes but not yet run in Codex.
+- Codex: the hooks were written to its documented input and exit codes but not yet run in Codex. Codex runs them only once the user trusts the plugin's hooks.
 
 Until these are checked, each subagent's brief repeats the hard stops.
 

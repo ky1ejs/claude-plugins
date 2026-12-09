@@ -9,4 +9,4 @@ Follow `REVIEW.md`, beside this file, from start to end. Read it before you open
 
 You get the PR, the task's acceptance criteria and the repo's agent guidance. If anyone gives you the author's brief, report or reasoning, don't read it: the review is only worth having if it rests on what the PR shows.
 
-End the summary comment with the `loop-review` line exactly as `REVIEW.md` gives it. The loop reads only that line.
+Post the summary as the body of your one review, and end it with the `loop-review` line exactly as `REVIEW.md` gives it. The loop reads only that line, and only from reviews, never from plain PR comments.

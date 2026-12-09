@@ -3,7 +3,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|apply_patch|mcp__.*",
+        "matcher": "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|NotebookRead|Grep|Glob|LS|apply_patch|mcp__.*",
         "hooks": [
           {
             "type": "command",

@@ -6,14 +6,16 @@
 #   - every check on its head commit passed, and there is at least one
 #     (unless GOAL.md says "- require-ci: no")
 #   - the base branch's latest commit has no failed checks
-#   - the latest loop-review line says "ok to merge" with 0 blocking
+#   - the latest review's loop-review line says "ok to merge" with 0 blocking,
+#     and covers the PR's current changes (review-verdict.sh)
 #   - no review thread is unresolved
 #   - if GOAL.md says "- merging-deploys: yes", it also says "- may-merge-deploys: yes"
 #
 # What it can't see: follow-up tasks in the tracker and the task's acceptance
 # checks. Those stay with the agent (LOOP.md step 9).
 #
-# Usage: merge-gate.sh <pr|CURRENT> [repo-dir]. Exit 0 to allow, 1 to refuse.
+# Usage: merge-gate.sh <pr|CURRENT> [repo-dir] [owner/repo]. Exit 0 to allow,
+# 1 to refuse.
 # Needs: gh, signed in; jq.
 
 set -u
@@ -23,8 +25,9 @@ HARNESS_DIR=$(cd "$(dirname "$0")" && pwd)
 
 PR=${1:-}
 DIR=${2:-$PWD}
+REPO_ARG=${3:-}
 if [ -z "$PR" ]; then
-  echo "usage: merge-gate.sh <pr|CURRENT> [repo-dir]" >&2
+  echo "usage: merge-gate.sh <pr|CURRENT> [repo-dir] [owner/repo]" >&2
   exit 64
 fi
 for tool in gh jq; do
@@ -40,7 +43,8 @@ fail() {
 }
 
 pr_args=()
-[ "$PR" = CURRENT ] || pr_args=("$PR")
+[ "$PR" = CURRENT ] || pr_args+=("$PR")
+[ -z "$REPO_ARG" ] || pr_args+=(--repo "$REPO_ARG")
 
 if ! info=$(gh pr view ${pr_args[@]+"${pr_args[@]}"} --json number,url,isDraft,state,baseRefName,headRefOid,statusCheckRollup 2>&1); then
   echo "- Couldn't read PR $PR: $info" >&2
@@ -102,11 +106,14 @@ case "$main_state" in
 esac
 
 # The cold review's verdict.
-if verdict=$("$HARNESS_DIR/review-verdict.sh" "$number" "$DIR" 2>&1); then
+if verdict=$("$HARNESS_DIR/review-verdict.sh" "$number" "$DIR" "$repo" 2>&1); then
   v=$(printf '%s' "$verdict" | jq -r '.verdict')
   b=$(printf '%s' "$verdict" | jq -r '.blocking')
   if [ "$v" != "ok to merge" ] || [ "$b" != 0 ]; then
     fail "The latest review says \"$v\" with $b blocking findings."
+  fi
+  if [ "$(printf '%s' "$verdict" | jq -r '.current')" != true ]; then
+    fail "The latest review was on $(printf '%s' "$verdict" | jq -r '.commit'), and the PR's changes are different now. Run the cold review again."
   fi
 else
   fail "$verdict"

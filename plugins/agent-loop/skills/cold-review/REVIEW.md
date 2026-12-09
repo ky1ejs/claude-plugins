@@ -39,6 +39,8 @@ No finding is dropped. The author must fix a blocking finding in this PR before 
 
 ## Summary comment
 
+The summary is the body of your one review, not a separate PR comment: the loop reads the verdict only from reviews, and only from the newest one.
+
 - Verdict: `changes needed` (any blocking finding) or `ok to merge`
 - Commands you ran and their exit codes
 - Each acceptance criterion: met, not met, or can't tell, with why
@@ -49,7 +51,7 @@ No finding is dropped. The author must fix a blocking finding in this PR before 
 <!-- loop-review: {"verdict": "changes needed", "blocking": 2, "nonblocking": 1} -->
 ```
 
-`verdict` is `changes needed` or `ok to merge`. The counts are the findings still open after this review, earlier ones included. The loop merges only on this line. If it is missing or won't parse, the review counts as no verdict and is run again.
+`verdict` is `changes needed` or `ok to merge`. The counts are the findings still open after this review, earlier ones included. The loop merges only on this line. If it is missing or won't parse, the review counts as no verdict and is run again. The verdict covers the commit you reviewed: if the PR's changes are different by the time it merges, the merge gate needs a new review.
 
 ## Re-review
 

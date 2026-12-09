@@ -80,6 +80,7 @@ The human starts the loop with a prompt or a resource: a sentence, a doc, a note
    - the goal statement and **Done when** checks on the goal item
    - this run's settings to `<run-dir>/GOAL.md`, with the goal item's ID and the harness settings `GOAL.template.md` lists
    - then the run folder's absolute path to `<git-common-dir>/loop/active`, which turns the hard stops on. From here `GOAL.md` and the marker are locked, so settle the settings first. Changing them later needs the human.
+   - then check the hard stops are live: run `git push --dry-run origin HEAD:<main>`. The harness must refuse it. If it runs, the hooks aren't active here (Codex runs a plugin's hooks only once the human trusts them). Tell the human, and follow every hard stop yourself until they fix it.
    - repo-wide settings to `.loop/settings.md`. If the file is new or changed, add a small task to land it through the normal PR flow. The next goal in this repo then asks only about the goal itself.
 
 If the goal is ambiguous in a way that changes what gets built, that goes in this batch, not into a guess. Questions that come up later go through step 3.
@@ -134,7 +135,7 @@ It opens the PR with the task linked, a description of what changed and how it w
 
 Start a new subagent on the strong tier that has never seen the task's work. Give it `REVIEW.md`, the task's acceptance criteria, the PR, and the repo's agent guidance. Never give it the author's brief, report or reasoning: the point is a reader who only has what the PR shows.
 
-It runs the tests itself and posts one review on the PR with inline comments. The summary comment ends with the machine-readable `loop-review` line that `REVIEW.md` defines. Read the verdict and counts from that line on the repo host, not from the reviewer's report. If the line is missing or won't parse, treat the review as no verdict, not as zero findings, and run the review again.
+It runs the tests itself and posts one review on the PR with inline comments. The review's body is the summary, and it ends with the machine-readable `loop-review` line that `REVIEW.md` defines. Read the verdict and counts from that line in the PR's reviews on the repo host, not from the reviewer's report and not from plain PR comments. The verdict covers the commit the review was on. If the line is missing or won't parse, treat the review as no verdict, not as zero findings, and run the review again.
 
 ### 8. Author actions every comment
 
@@ -148,14 +149,14 @@ Blocking findings are always fixed in this PR. They are never handed to a follow
 
 Follow-up tasks go through step 3 and into the graph like any other task, and step 5 takes them first. The goal isn't done until they are merged too.
 
-Start a new cold reviewer (step 7) on the updated PR when any finding was blocking or disputed. Tell it only which earlier findings were blocking, handed on or disputed, so it can check each one, as well as reviewing the new changes. After the review cycle limit in `GOAL.md` (default 3) with blocking findings still open, stop work on the task and ask the human.
+Start a new cold reviewer (step 7) on the updated PR whenever the author changed the PR's code after the review, and when any finding was disputed. Only a rebase that leaves the PR's changes the same keeps the old verdict. Tell it only which earlier findings were blocking, handed on or disputed, so it can check each one, as well as reviewing the new changes. After the review cycle limit in `GOAL.md` (default 3) with blocking findings still open, stop work on the task and ask the human.
 
 ### 9. Merge and move on
 
 Merge only when all of these hold, each checked by you just before the merge. `harness/merge-gate.sh <pr>` checks every one the repo host can show; the hook runs it on every merge, and you run it yourself where there is no hook:
 
 - the branch is rebased on current main, and CI has passed on that rebased commit
-- the latest review's `loop-review` line exists and shows 0 blocking findings
+- the latest review's `loop-review` line exists, shows 0 blocking findings, and was posted on the PR's current changes (the head commit, or one with the same changes against main)
 - every review comment has a reply with either a fix commit or a follow-up task ID, and every thread is resolved
 - each follow-up task named in those replies exists in the tracker, linked to this task
 - the task's acceptance criteria checks pass

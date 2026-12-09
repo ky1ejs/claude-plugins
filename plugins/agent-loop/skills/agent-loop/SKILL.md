@@ -16,7 +16,7 @@ The plugin's `harness/` folder, two levels up from this file, holds the scripts 
 
 - `hard-stops.sh`: the pre-tool hook. The plugin wires it for agents that load plugin hooks.
 - `merge-gate.sh <pr>`: every merge check the repo host can show. Run it before each merge where no hook runs it for you.
-- `review-verdict.sh <pr>`: the latest `loop-review` verdict as JSON.
+- `review-verdict.sh <pr>`: the latest review's `loop-review` verdict as JSON, and whether it covers the PR's current changes.
 - `loop-status.sh`: the repo host's part of the STATUS block.
 
 They need `git`, `gh` (signed in) and `jq`. They do nothing until intake writes the `loop/active` marker (LOOP.md step 1).
