@@ -63,7 +63,7 @@ A plugin with only skills needs just a README, the two manifests and `skills/`.
 
 The shell equivalents are `claude plugin marketplace add` and `claude plugin install`.
 
-**Codex.** Add the catalog, then enable the plugin from Codex's plugin list. Codex asks you to trust a plugin's hooks before they run.
+**Codex.** Add the catalog, then enable the plugin from Codex's plugin list. Codex runs a plugin's hooks only after you review and trust them, and its docs say plugins with hooks are supported only when installed manually in the Codex desktop app.
 
 ```
 codex plugin marketplace add ky1ejs/claude-plugins

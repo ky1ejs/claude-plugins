@@ -59,7 +59,7 @@ claude -p --max-turns 200 "/goal Follow the agent-loop skill's LOOP.md in <repo>
 
 In an interactive session, `/agent-loop:loop-start <goal>` starts or resumes the run for one sitting.
 
-**Codex.** Trust the plugin's hooks first: Codex skips a plugin's hooks until you do. Then its `/goal` works the same way: give it the condition above.
+**Codex.** Install the plugin manually in the Codex desktop app, then review and trust its hooks: Codex supports plugin hooks only from a manual desktop install, and skips them until you trust them. Then its `/goal` works the same way: give it the condition above.
 
 **Cursor.** No start command yet. Ask the agent to use the `agent-loop` skill on the goal. A `stop` hook that keeps it going is planned (rule 4).
 
@@ -123,7 +123,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 **Script.** `harness/hard-stops.sh`, reading the deny patterns from `<run-dir>/GOAL.md`.
 
 - **Claude Code:** `PreToolUse` command hook on `Bash`, `Write`, `Edit` and `Read`, exit 2 to deny. Permission deny rules such as `Bash(git push --force *)` add a second layer but miss variants like `git -C . push`, and plugins can't ship them (as far as the docs show), so the hook is the real boundary.
-- **Codex:** `PreToolUse` hook on shell, `apply_patch`, `Edit`, `Write` and MCP tools, exit 2 or `permissionDecision: "deny"`. Hosted tools such as web search aren't covered, and Codex's docs call hooks "a guardrail, not a complete enforcement boundary". Back it with a rules file (`prefix_rule(..., decision="forbidden")` in `.codex/rules/`) and `workspace-write` sandboxing, which already makes `.git` and `.codex` read-only.
+- **Codex:** runs only once the plugin is installed manually in the desktop app and you've trusted its hooks. `PreToolUse` hook on shell, `apply_patch`, `Edit`, `Write` and MCP tools, exit 2 or `permissionDecision: "deny"`. Hosted tools such as web search aren't covered, and Codex's docs call hooks "a guardrail, not a complete enforcement boundary". Back it with a rules file (`prefix_rule(..., decision="forbidden")` in `.codex/rules/`) and `workspace-write` sandboxing, which already makes `.git` and `.codex` read-only.
 - **Cursor:** `beforeShellExecution` and `preToolUse` for commands and writes, `beforeReadFile` for credential reads, with `failClosed: true`.
 - **Repo host:** a ruleset that blocks force-pushes to main, and protected environments with required reviewers for deploys. These cover the worst cases even with no agent hook installed.
 
