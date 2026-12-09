@@ -4,11 +4,11 @@ This document defines how spec-workflow skills load and use configuration.
 
 ## Configuration Location
 
-Configuration lives in the **user's project** at `.claude/spec-workflow/`:
+Configuration lives in the **user's project** at `.agents/spec-workflow/`. Projects set up by earlier versions keep it at `.claude/spec-workflow/`. Read that folder when `.agents/spec-workflow/` doesn't exist, and don't move it without asking.
 
 ```
 project-root/
-├── .claude/
+├── .agents/
 │   └── spec-workflow/
 │       ├── config.yaml              # Main configuration
 │       ├── philosophy/              # Philosophy files (injected into prompts)
@@ -25,7 +25,7 @@ project-root/
 
 ### Step 1: Check for config file
 
-Look for `.claude/spec-workflow/config.yaml` in the working directory.
+Look for `.agents/spec-workflow/config.yaml` in the working directory, or `.claude/spec-workflow/config.yaml` in projects set up by earlier versions.
 
 If it exists, parse it. If not, use defaults.
 
@@ -69,7 +69,7 @@ worktree:
 
 ### Step 3: Load philosophy files
 
-If `.claude/spec-workflow/philosophy/` exists, check for relevant files:
+If `.agents/spec-workflow/philosophy/` exists, check for relevant files:
 
 | Skill | Philosophy file |
 |-------|-----------------|
@@ -82,7 +82,7 @@ If the file exists, inject its contents into the skill's context.
 
 ### Step 4: Load personas (spec-orchestrator only)
 
-If `.claude/spec-workflow/personas/` exists and contains `.md` files:
+If `.agents/spec-workflow/personas/` exists and contains `.md` files:
 - Load each file as a reviewer persona
 - Parse frontmatter for `name` and `triggers`
 - Use these instead of built-in personas
@@ -91,7 +91,7 @@ If the directory doesn't exist or is empty, use built-in personas.
 
 ### Step 5: Load template (spec-writer only)
 
-If `.claude/spec-workflow/templates/spec.md` exists:
+If `.agents/spec-workflow/templates/spec.md` exists:
 - Use it as the spec template
 
 Otherwise, use the built-in template.

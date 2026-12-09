@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ios-engineer",
+  "version": "1.2.0",
+  "description": "iOS development skill with visual feedback through the iOS Simulator MCP server",
+  "author": {
+    "name": "Kyle Satti",
+    "url": "https://github.com/ky1ejs"
+  },
+  "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/ios-engineer",
+  "repository": "https://github.com/ky1ejs/claude-plugins",
+  "keywords": [
+    "ios",
+    "swift",
+    "xcode",
+    "simulator",
+    "mobile"
+  ]
+}

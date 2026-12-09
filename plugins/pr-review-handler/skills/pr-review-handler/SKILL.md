@@ -134,7 +134,7 @@ This script uses the GitHub **GraphQL API** (the only way to get `isResolved` st
 - **`firstCommentDatabaseId`** on each thread — the ID needed to post replies via REST API (used in Step 8)
 - **`path`** and **`line`** — file location for reading the relevant code
 - **`isOutdated`** — true if the code has changed since the comment was made; see Step 2 for handling
-- **`comments`** array — contains the full conversation thread. Check for prior responses (especially ones starting with `🤖 *Addressed via Claude Code*`) to avoid re-handling work that's already been done
+- **`comments`** array — contains the full conversation thread. Check for prior responses (especially ones starting with `🤖 *Addressed by pr-review-handler*`, or the older `🤖 *Addressed via Claude Code*`) to avoid re-handling work that's already been done
 - **`topLevelComments`** — general PR discussion not tied to specific code lines; these need assessment too (see Step 2)
 - **`reviewBodyComments`** — the high-level text reviewers write when submitting a review (e.g., "Changes requested: ..."). These often contain important feedback like bug reports or blocking concerns that aren't tied to specific code lines. Easy to miss — always check these
 - **`host` / `owner` / `repo`** — parsed from the PR URL (not from the API response), so they identify the exact instance this PR lives on. Use them in Step 5 to confirm the local checkout points at the same place before changing or pushing anything
@@ -147,7 +147,7 @@ This script uses the GitHub **GraphQL API** (the only way to get `isResolved` st
 ### Pre-assessment: Triage for prior responses
 
 Before doing detailed assessment, scan each thread's `comments` array for existing responses. A thread has already been handled if:
-- It has a reply starting with `🤖 *Addressed via Claude Code*` (from a prior run of this skill)
+- It has a reply starting with `🤖 *Addressed by pr-review-handler*` (from a prior run of this skill), or with `🤖 *Addressed via Claude Code*` (the prefix earlier versions used)
 - The reviewer has NOT posted further objections after that reply
 
 Threads that were previously addressed but have new reviewer follow-ups after the response DO still need assessment — the follow-up is the thing to assess, not the original comment.
@@ -201,8 +201,8 @@ suggested_response: "Addressed in abc123 — added validation for empty arrays."
 **4. Previously Addressed**
 ```yaml
 assessment: previously-addressed
-summary: "A prior Claude Code run already responded to this"
-evidence: "Reply from @author on 2026-04-01 starts with '🤖 *Addressed via Claude Code*' — explained the file was not deleted. No reviewer follow-up."
+summary: "A prior run of this skill already responded to this"
+evidence: "Reply from @author on 2026-04-01 starts with '🤖 *Addressed by pr-review-handler*' — explained the file was not deleted. No reviewer follow-up."
 ```
 
 Include the `outdated` field on every needs-action and needs-discussion assessment. When `outdated: true`, add `[OUTDATED]` to the action/discussion entry in the plan — this tells the user the comment refers to code that has since changed, so the fix may already be in place or the suggestion may no longer apply.
@@ -273,7 +273,7 @@ Identify and flag:
 
 - @reviewer1's comment on missing tests — addressed in commit abc123
 
-### Previously Addressed (by prior Claude Code runs)
+### Previously Addressed (by prior runs)
 
 - 3 threads have existing responses with no reviewer follow-up
   Recommend: ask reviewer to resolve these threads on GitHub
@@ -379,7 +379,7 @@ Push to the remote you verified in Step 5 — the one whose URL matches `pr.host
 
 Every response posted to the PR must start with this prefix — no exceptions:
 ```
-🤖 *Addressed via Claude Code*
+🤖 *Addressed by pr-review-handler*
 
 ```
 This prefix is how future runs of this skill identify threads that have already been handled (see Step 2 triage). Omitting it breaks the detection loop for subsequent runs.
@@ -392,12 +392,12 @@ Show user all drafted responses before posting:
 ## Responses to Post
 
 **Thread 1** (@reviewer1 on UserCard.tsx:42):
-> 🤖 *Addressed via Claude Code*
+> 🤖 *Addressed by pr-review-handler*
 > 
 > Good catch! Added null check — see latest commit.
 
 **Thread 2** (@reviewer3 on architecture):
-> 🤖 *Addressed via Claude Code*
+> 🤖 *Addressed by pr-review-handler*
 > 
 > We went with Zustand per the spec's architecture decision (see spec section 3.2). 
 > The main drivers were bundle size and simpler mental model for this use case.
@@ -462,7 +462,7 @@ Since this skill processes review comments on specific code lines, you will almo
 | `autoResolveThreads` | false | Automatically resolve threads after responding |
 | `commitStrategy` | single | `single` (one commit) or `per-action` |
 | `requireApproval` | true | Always require user approval before acting |
-| `responsePrefix` | "🤖 *Addressed via Claude Code*" | Prefix for all PR responses |
+| `responsePrefix` | "🤖 *Addressed by pr-review-handler*" | Prefix for all PR responses |
 
 ---
 
@@ -472,7 +472,7 @@ Since this skill processes review comments on specific code lines, you will almo
 Exit early with "No unresolved comments found on this PR."
 
 ### All threads previously addressed
-If every thread already has a Claude Code response with no reviewer follow-up, present a summary showing this and recommend the reviewer resolve the threads on GitHub. Don't draft new responses or make code changes.
+If every thread already has a response from this skill with no reviewer follow-up, present a summary showing this and recommend the reviewer resolve the threads on GitHub. Don't draft new responses or make code changes.
 
 ### PR is merged
 Exit with "PR is already merged. Comments cannot be addressed."

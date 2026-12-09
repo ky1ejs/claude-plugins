@@ -1,0 +1,67 @@
+# Copy to .github/workflows/loop-review.yml in a repo the loop works in, then
+# make "loop-review" a required status check on the main branch's ruleset.
+#
+# Sets a "loop-review" commit status on the PR's head commit from the newest
+# <!-- loop-review: {...} --> line in its reviews and comments (REVIEW.md:
+# Summary comment): success only for "ok to merge" with 0 blocking findings.
+# With the check required, the repo host refuses a merge the cold review
+# hasn't cleared, whatever the agent does.
+#
+# PRs from forks get a read-only token, so the status can't be set on them.
+
+name: loop-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: loop-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  verdict:
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set the loop-review status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          pr=$(gh pr view "$PR" --repo "$REPO" --json headRefOid,reviews,comments)
+          sha=$(jq -r '.headRefOid' <<<"$pr")
+          line=$(jq -r '
+            [ ((.reviews // [])[] | {t: (.submittedAt // ""), b: (.body // "")}),
+              ((.comments // [])[] | {t: (.createdAt // ""), b: (.body // "")}) ]
+            | sort_by(.t)
+            | map([.b | match("<!--\\s*loop-review:\\s*(\\{[^}]*\\})\\s*-->"; "g") | .captures[0].string] | last)
+            | map(select(. != null))
+            | last // empty' <<<"$pr")
+          state=failure
+          desc="No loop-review line yet"
+          if [ -n "$line" ]; then
+            if verdict=$(jq -ce 'select((.verdict == "ok to merge" or .verdict == "changes needed")
+                  and (.blocking | type == "number") and (.nonblocking | type == "number"))' <<<"$line" 2>/dev/null); then
+              blocking=$(jq -r '.blocking' <<<"$verdict")
+              desc="$(jq -r '.verdict' <<<"$verdict"): $blocking blocking, $(jq -r '.nonblocking' <<<"$verdict") non-blocking"
+              if [ "$(jq -r '.verdict' <<<"$verdict")" = "ok to merge" ] && [ "$blocking" = 0 ]; then
+                state=success
+              fi
+            else
+              desc="The latest loop-review line won't parse"
+            fi
+          fi
+          gh api "repos/$REPO/statuses/$sha" -f state="$state" -f context=loop-review -f description="$desc"
+          echo "$state: $desc"

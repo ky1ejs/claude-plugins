@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      { "command": "\"$CURSOR_PLUGIN_ROOT\"/harness/hard-stops.sh --cursor", "failClosed": true }
+    ],
+    "beforeReadFile": [
+      { "command": "\"$CURSOR_PLUGIN_ROOT\"/harness/hard-stops.sh --cursor", "failClosed": true }
+    ],
+    "preToolUse": [
+      { "command": "\"$CURSOR_PLUGIN_ROOT\"/harness/hard-stops.sh --cursor", "failClosed": true }
+    ],
+    "beforeMCPExecution": [
+      { "command": "\"$CURSOR_PLUGIN_ROOT\"/harness/hard-stops.sh --cursor", "failClosed": true }
+    ]
+  }
+}

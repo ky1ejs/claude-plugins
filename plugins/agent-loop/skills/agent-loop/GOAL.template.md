@@ -1,0 +1,82 @@
+# GOAL.template.md
+
+The parent agent's checklist of what a run needs. The human doesn't fill this in. At intake (LOOP.md step 1) the parent works out each field, asks the human only for the gaps, and writes the result:
+
+- **Goal** fields go on the tracker's goal item.
+- **Repo** fields go in `.loop/settings.md` in the repo, shared by every goal there.
+- **Run** fields, plus the repo settings and the goal item's ID, go in `<run-dir>/GOAL.md`, which the harness scripts read.
+
+Each field says where its answer normally comes from:
+
+- **given:** from what the human handed over. Ask if it isn't there.
+- **infer:** work it out from the repo, the tracker or what was given. Ask only if you can't.
+- **confirm:** infer it, then show it to the human in the intake batch before any work starts. These are the fields where a wrong guess is costly.
+- **default:** use the default unless told otherwise. Don't ask.
+
+On later goals in the same repo, repo fields come from `.loop/settings.md` and aren't asked again, unless the goal changes one.
+
+When you write `GOAL.md`, follow each value with its source in square brackets: given, settings, inferred (with the evidence), default, or answered. For example: `- merge-method: squash [inferred: last 20 merges]`.
+
+## Goal (on the goal item)
+
+- Goal item: create one under the tracker project, or use the item the human gave. **infer**
+- Statement: what this is for and why it matters, in one or two sentences. **given**
+- Done when: checks that prove the whole goal is met beyond each task merging, each with the command, file or state that verifies it. **confirm**, unless the human gave them word for word
+- Context: key files, docs, decisions already made, prior attempts. **infer** from what was given and the repo
+- Constraints: what must not change, approaches ruled out. **given**, plus the repo's agent guidance
+- Out of scope: what this goal won't touch. **confirm**
+
+## Repo (in `.loop/settings.md`)
+
+- Repo and main branch. **infer** from git
+- Build and test commands. **infer** from CI config, build files and agent guidance. **confirm** on the first goal
+- Agent guidance file. **infer**
+- Merge method: squash, rebase or merge. **infer** from repo settings and recent merges
+- Merging deploys: no, or yes. **confirm**, inferred from CI and deploy config. A merge that deploys asks the human first unless this says the loop may merge anyway.
+- Deploy commands the hard-stop hook blocks. **confirm**, inferred from CI and deploy scripts. Each becomes a `- deny:` line (see Harness settings).
+- Reverts allowed when main breaks. **default:** no, ask
+- Worktree folder and prefix. **default:** beside the main checkout, prefix `loop-`
+- Status commands for the STATUS block: list this goal's tasks, its PRs with check state, and main's latest CI. **infer**
+- Ask first: steps that need the human's yes beyond LOOP.md's defaults, e.g. adding a dependency, changing a public API, schema changes. **confirm** on the first goal
+
+### Tracker
+
+- Tool, workspace and project. **given**, or **confirm** if the repo's guidance names one
+- Label for each goal's items. **default:** the goal's slug
+- Dependency relation type. **infer** from the tool, e.g. blocked by and blocks
+- Status mapping onto ready, blocked, in progress, in review, done. **infer** from the tool's statuses, then **confirm** on the first goal
+- Where loop state goes: custom field names, or the description line. **infer**: custom fields if the project has them
+- Assign question items to: the human's user in the tool. **infer**
+
+### Models
+
+- Fast tier, for small tasks. **default:** the agent's mid tier
+- Strong tier, for large tasks and every review. **default:** the agent's top tier
+
+### Limits
+
+- Parallel tasks. **default:** 3
+- Failure limit per task. **default:** 3
+- Review cycles per task before asking. **default:** 3
+
+### Reaching the human
+
+- How to notify when the loop needs them or stops. **default:** the tracker's own notification on items assigned to them
+
+## Run (in `GOAL.md` only)
+
+- Goal item ID. **infer**, set at intake
+- Overrides of any repo field for this goal only. **given**
+- Extra ask-first steps for this goal. **given**
+- Turn or time limit. **default:** 200 turns
+
+## Harness settings (in `GOAL.md`)
+
+The harness scripts read these lines, so write them exactly in this form: a list item, the key, a colon, the value, then the source in square brackets. Put patterns in backticks.
+
+- `- main-branch: main`. **infer** from git
+- `- branch-prefix: loop/` and `- worktree-prefix: loop-`. **default**, or the repo's prefix
+- `- deny: <extended regex>`, one line per deploy command and per ask-first step a command pattern can express, e.g. ``- deny: `npm run deploy` [inferred: package.json]``. **confirm**
+- `- merging-deploys: no` or `yes`. Anything but `no` counts as yes. **confirm**
+- `- may-merge-deploys: yes` only if the human said the loop may merge when merging deploys. **given**
+- `- require-ci: yes`. Set `no` only for a repo with no CI. **default**

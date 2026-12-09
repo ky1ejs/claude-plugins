@@ -1,6 +1,6 @@
 # Spec Workflow Plugin
 
-A spec-driven development workflow for Claude Code. Helps you explore ideas, write detailed specifications, review them with AI personas, and execute implementations systematically.
+A spec-driven development workflow for coding agents. Helps you explore ideas, write detailed specifications, review them with AI personas, and execute implementations systematically.
 
 ## Skills Included
 
@@ -45,11 +45,11 @@ A spec-driven development workflow for Claude Code. Helps you explore ideas, wri
 
 Configuration is optional. The plugin works out of the box with sensible defaults.
 
-To customize, create `.claude/spec-workflow/` in your project:
+To customize, create `.agents/spec-workflow/` in your project:
 
 ```
 your-project/
-├── .claude/
+├── .agents/
 │   └── spec-workflow/
 │       ├── config.yaml         # Paths, services, thresholds
 │       ├── philosophy/         # Custom guidance (injected into prompts)

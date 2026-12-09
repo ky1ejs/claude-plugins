@@ -34,7 +34,7 @@ Start by understanding the current project context, then ask questions one at a 
 
 ## Configuration
 
-Check for `.claude/spec-workflow/config.yaml` in the project. If present, use configured paths:
+Check for `.agents/spec-workflow/config.yaml`, or `.claude/spec-workflow/config.yaml` in projects set up by earlier versions (then read every path below from `.claude/spec-workflow/`). If present, use configured paths:
 
 ```yaml
 paths:
@@ -45,7 +45,7 @@ If no config exists, default to `./specs/`.
 
 ### Philosophy Injection
 
-If `.claude/spec-workflow/philosophy/exploration.md` exists, read it and incorporate its guidance into your exploration process. This file contains the user's philosophy about what makes exploration complete, what questions to always ask, and what red flags to surface.
+If `.agents/spec-workflow/philosophy/exploration.md` exists, read it and incorporate its guidance into your exploration process. This file contains the user's philosophy about what makes exploration complete, what questions to always ask, and what red flags to surface.
 
 ## The Process
 

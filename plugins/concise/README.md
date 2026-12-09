@@ -1,13 +1,15 @@
 # Concise & Precise
 
-Makes Claude lead with the answer, cut AI tells, and write with controlled-language precision — automatically, in every response.
+Makes an agent lead with the answer, cut AI tells, and write with controlled-language precision. In Claude Code it applies automatically, in every response.
 
 ## What it ships
 
 | Component | Path | What it does |
 |---|---|---|
-| Output style | `output-styles/concise.md` | The always-on ruleset. Sent with every request while the plugin is enabled. |
-| Skill | `skills/concise/SKILL.md` | `/concise` — rewrites existing text against the same rules. Also usable inside subagents. |
+| Skill | `skills/concise/SKILL.md` | `/concise` — rewrites existing text against the same rules. Also usable inside subagents. Every agent that reads skills gets it. |
+| Ruleset | `skills/concise/rules.md` | The full ruleset the skill reads. Same text as the output style's body; `scripts/validate.sh` keeps them in sync. |
+| Output style | `claude/output-styles/concise.md` | Claude Code only: the always-on ruleset, sent with every request while the plugin is enabled. |
+| Chat instructions | `claude/chat/instructions.txt` | Condensed ruleset for Claude chat's Settings > Instructions. |
 
 The output style sets `force-for-plugin: true`, so it applies as soon as the plugin is enabled, with no need to select it in `/config`. It sets `keep-coding-instructions: true`, so Claude's normal software-engineering behavior stays intact — this changes how Claude writes, not how it works.
 
@@ -32,7 +34,7 @@ Works in the Claude Code CLI and the Desktop app immediately. For [Claude Code o
 
 ## The rules
 
-Four groups, 31 rules. See [`output-styles/concise.md`](./output-styles/concise.md) for the full text.
+Four groups, 31 rules. See [`skills/concise/rules.md`](./skills/concise/rules.md) for the full text.
 
 - **Shape** — answer first, no preamble, no recap, no closer, numbered steps, one next action, capped lists.
 - **Precision** — one word one meaning, active voice, one instruction per sentence, ~20-word sentences, verbs not nominalizations, plain verbs not phrasal ones, keep modality.
@@ -69,11 +71,11 @@ Do not use it on creative or marketing copy. The rules are deliberately flat, an
 
 The output style reaches Claude Code only — the **Code** tab in Desktop, the CLI, and the web. The **Chat** tab is claude.ai, a separate surface with its own mechanisms.
 
-[`chat/instructions.txt`](./chat/instructions.txt) is a condensed version of the ruleset, 1,725 characters, for **Settings > Instructions for Claude**. That field is account-wide and applies to every conversation automatically, across Desktop, web and mobile, without being selected. It is the closest equivalent to `force-for-plugin`.
+[`claude/chat/instructions.txt`](./claude/chat/instructions.txt) is a condensed version of the ruleset, 1,725 characters, for **Settings > Instructions for Claude**. That field is account-wide and applies to every conversation automatically, across Desktop, web and mobile, without being selected. It is the closest equivalent to `force-for-plugin`.
 
 Claude.ai has two other personalization surfaces, and neither is always-on:
 
-- **Styles**, picked per chat from the picker under the composer. Useful as an off-switch, since Instructions cannot be toggled per conversation. Build one from [`output-styles/concise.md`](./output-styles/concise.md) — its body works as style text, minus the frontmatter. The two stack: Instructions still apply underneath whichever style is active.
+- **Styles**, picked per chat from the picker under the composer. Useful as an off-switch, since Instructions cannot be toggled per conversation. Build one from [`claude/output-styles/concise.md`](./claude/output-styles/concise.md) — its body works as style text, minus the frontmatter. The two stack: Instructions still apply underneath whichever style is active.
 - **Skills**, invoked on demand. Zip [`skills/concise/`](./skills/concise/) and upload it under Settings > Capabilities to get the rewrite workflow in chat.
 
 The condensed text keeps the "brevity governs presentation, not thinking" clause and the never-shorten list, even though they cost characters. In Claude Code the harness reinforces them; in plain chat they are the only thing holding the line, and they are the first clauses a length trim would take.

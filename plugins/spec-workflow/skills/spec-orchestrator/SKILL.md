@@ -18,7 +18,7 @@ Coordinates the full lifecycle of specification development: writing, multi-agen
 
 ## Configuration
 
-Check for `.claude/spec-workflow/config.yaml`:
+Check for `.agents/spec-workflow/config.yaml`, or `.claude/spec-workflow/config.yaml` in projects set up by earlier versions (then read every path below from `.claude/spec-workflow/`):
 
 ```yaml
 review:
@@ -32,11 +32,11 @@ review:
 
 ### Philosophy Injection
 
-If `.claude/spec-workflow/philosophy/review-criteria.md` exists, inject it into all reviewer prompts to guide their focus.
+If `.agents/spec-workflow/philosophy/review-criteria.md` exists, inject it into all reviewer prompts to guide their focus.
 
 ### Custom Personas
 
-If `.claude/spec-workflow/personas/` exists and contains `.md` files:
+If `.agents/spec-workflow/personas/` exists and contains `.md` files:
 - Load each file as a reviewer persona
 - Parse frontmatter for `name` and `triggers`
 - Use these instead of built-in personas
@@ -202,7 +202,7 @@ If `--reviewers` argument provided, use only those personas.
 
 ### Execute in Parallel
 
-Reviewers are independent—run as parallel sub-agents using the Task tool:
+Reviewers are independent—run them as parallel subagents:
 
 ```
 FOR EACH reviewer IN selectedReviewers:

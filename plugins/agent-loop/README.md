@@ -1,0 +1,259 @@
+# agent-loop
+
+Runs a long goal as a loop. The parent agent takes a goal, asks only for the gaps, breaks it into tracker tasks, and works them to merged PRs: an author subagent per task, a cold adversarial reviewer on every PR, every review comment fixed or handed to a follow-up, then merge, with main watched throughout. Progress lives in the team's tracker (Orca, Linear, Jira, Asana or similar), so a fresh agent can pick up from any point.
+
+The procedure is in the skills. The rules a model can get wrong are also enforced by scripts in `harness/`, which the plugin's hooks run before every shell command, file read and write, and merge.
+
+## Files
+
+```
+agent-loop/
+  plugin.json                        Agent Plugins manifest
+  .claude-plugin/plugin.json         Claude Code manifest
+  .cursor-plugin/plugin.json         Cursor manifest, to ship hooks
+  skills/
+    agent-loop/SKILL.md
+    agent-loop/LOOP.md               how to run the loop
+    agent-loop/GOAL.template.md      what a run needs and where each answer comes from
+    cold-review/SKILL.md
+    cold-review/REVIEW.md            the cold reviewer's brief
+  harness/                           enforcement scripts every tool's hooks call
+    lib.sh
+    hard-stops.sh                    pre-tool hook: hard stops, reviewer limits, merge gate
+    merge-gate.sh                    every merge check the repo host can show
+    review-verdict.sh                the latest loop-review verdict as JSON
+    loop-status.sh                   the repo host's part of the STATUS block
+    tests/run.sh
+  hooks/hooks.json                   hook wiring for Claude Code and Codex
+  cursor/hooks.json                  hook wiring for Cursor
+  claude/agents/cold-reviewer.md     Claude Code reviewer agent: strong model, no edit tools
+  claude/commands/loop-start.md      Claude Code start command
+  templates/ci/loop-review.yml       repo-host check that parses the review verdict
+```
+
+## Requirements
+
+`git`, `gh` signed in to the repo host, and `jq`. The scripts run on bash 3.2 or later, so macOS's own bash works. While a run is active and `jq` is missing, the hook blocks every step rather than let one through unchecked.
+
+## How the harness turns on
+
+The hooks do nothing in a repo until a run is active there, so the plugin is safe to leave installed. At intake the parent writes the run's settings to `<run-dir>/GOAL.md`, then the run folder's path to `<git-common-dir>/loop/active`. From then on the hook enforces the hard stops in that repo and every worktree of it, and the run can't change its own settings or remove the marker.
+
+To end a run's enforcement, remove the marker yourself:
+
+```
+rm "$(git rev-parse --path-format=absolute --git-common-dir)/loop/active"
+```
+
+Setting `AGENT_LOOP_RUN_DIR` to a run folder also turns the hooks on, for a session that starts with it.
+
+## Starting a run
+
+**Claude Code.** Run the parent under `/goal`, so it keeps taking turns until the condition holds:
+
+```
+claude -p --max-turns 200 "/goal Follow the agent-loop skill's LOOP.md in <repo>. The goal: <a sentence, a doc or a tracker item>. Done when the latest STATUS block, pasted from command output, shows every task for this goal merged (follow-ups included), no task open or in flight, every Done when check on the goal item passing, and main's CI green. Also stop when the STATUS block shows the run waiting on the human."
+```
+
+In an interactive session, `/agent-loop:loop-start <goal>` starts or resumes the run for one sitting.
+
+**Codex.** Its `/goal` works the same way: give it the condition above.
+
+**Cursor.** No start command yet. Ask the agent to use the `agent-loop` skill on the goal. A `stop` hook that keeps it going is planned (rule 4).
+
+## Making the repo host enforce it too
+
+Hooks only bind the agents that load them. The repo host binds everyone, so set these on the main branch's ruleset:
+
+- block force-pushes and deletion
+- require a pull request, with conversations resolved and the branch up to date
+- require status checks to pass, including `loop-review` from `templates/ci/loop-review.yml`
+- for a repo where merging deploys, a protected environment with required reviewers
+
+## What's built
+
+| # | Rule | Built here |
+|---|---|---|
+| 1 | Hard stops on risky commands | `hard-stops.sh`: pushes to main, force-pushes off the loop prefix, branch deletes, credential files, CI and hook settings, the run's own settings, `- deny:` patterns from `GOAL.md` |
+| 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge`, `gh api …/pulls/N/merge` and MCP merge tools. Follow-up tasks and acceptance checks stay with the agent |
+| 3 | Parsed review verdict | `review-verdict.sh`, and the CI template for the repo host |
+| 9 | Ask before a merge that deploys | in `merge-gate.sh` |
+| 10 | Reviewer is read-only | Claude Code agent without edit tools, plus the hook on any agent whose type names the cold reviewer |
+| 12 | Only remove the loop's own worktrees | in `hard-stops.sh` |
+| 4 to 8, 11 | Done check, limits, model tier, author's own branch | Planned: a stop hook on `loop-status.sh` and a subagent gate. Until then the skills carry them. The hook already keeps pushes on the loop prefix, but not on the author's own branch |
+
+Shell checks match the command's text. They catch an agent's ordinary commands, not a determined bypass such as a script that pushes for it, which is why the repo host's ruleset matters.
+
+## Testing
+
+```
+plugins/agent-loop/harness/tests/run.sh
+```
+
+It builds a throwaway repo with an active run and a fake `gh`, and checks each rule both ways.
+
+## Rules the harness should enforce
+
+Each rule below must hold even if the model gets it wrong, so it belongs in a hook, a script or the repo host. Each is also stated in the skills as a plain instruction, because some tools can't enforce it and some setups won't have the hooks installed. Where enforcement can live in general is in the [repo README](../../README.md#harness-rules).
+
+### Summary
+
+| # | Rule | Fallback in the skills | Claude Code | Codex | Cursor | Repo host |
+|---|---|---|---|---|---|---|
+| 1 | Hard stops on risky commands | LOOP.md: Hard stops, When to ask | Hook | Hook + rules file | Hook | Partial |
+| 2 | Merge gate | LOOP.md: step 9, Watching main | Hook | Hook | Hook | Strongest |
+| 3 | Parsed review verdict | LOOP.md step 7; REVIEW.md: Summary comment | Script | Script | Script | Required check |
+| 4 | Done check, keep going | LOOP.md: Starting a run, When to stop | Stop hook or `/goal` | Stop hook or `/goal` | Stop hook | No |
+| 5 | Turn or budget limit | LOOP.md: Starting a run; GOAL.template.md: Run | Flag + stop hook | Token budget + stop hook | Stop hook | No |
+| 6 | Failure and review-cycle limits | LOOP.md: steps 6, 8, When to stop; GOAL.template.md: Limits | Partial | Unverified | Partial | No |
+| 7 | Parallel task limit | LOOP.md step 5; GOAL.template.md: Limits | Hook | Setting (coarse) | Hook | No |
+| 8 | Model tier and escalation | LOOP.md step 6; GOAL.template.md: Models | Pinned agents + hook | Pinned agents | Pinned agents + hook | No |
+| 9 | Ask before a merge that deploys | LOOP.md: When to ask; GOAL.template.md: Repo | Merge gate | Merge gate | Merge gate | Environment approval |
+| 10 | Reviewer is read-only | REVIEW.md: Rules | Agent tools + hook | Unverified | `readonly` agent | Comment-only identity |
+| 11 | Author stays on its own branch, starts no subagents | LOOP.md step 6 | Hook + tool list | Hook; depth unverified | Hook; one nesting level | Partial |
+| 12 | Only remove the loop's own worktrees | LOOP.md: Worktrees | Hook | Hook | Hook | No |
+| 13 | Hooks cover subagents too | LOOP.md: Hard stops | Yes | Unverified | Unverified | n/a |
+
+### 1. Hard stops on risky commands
+
+**Rule.** Deny, and tell the agent to ask the human, before: force-pushing to main or any branch without the loop's prefix (`--force-with-lease` on the task's own `loop/` branch is fine); running the deploy commands named in `GOAL.md`; reading or writing credential files (`.env*`, keys, `~/.ssh`, cloud and registry credentials); migrating a real database; changing CI config, branch protection, hook or harness settings, or `.loop/settings.md` outside intake; anything under **Ask first** in `GOAL.md` that a command pattern can express.
+
+**Script.** `harness/hard-stops.sh`, reading the deny patterns from `<run-dir>/GOAL.md`.
+
+- **Claude Code:** `PreToolUse` command hook on `Bash`, `Write`, `Edit` and `Read`, exit 2 to deny. Permission deny rules such as `Bash(git push --force *)` add a second layer but miss variants like `git -C . push`, and plugins can't ship them (as far as the docs show), so the hook is the real boundary.
+- **Codex:** `PreToolUse` hook on shell, `apply_patch`, `Edit`, `Write` and MCP tools, exit 2 or `permissionDecision: "deny"`. Hosted tools such as web search aren't covered, and Codex's docs call hooks "a guardrail, not a complete enforcement boundary". Back it with a rules file (`prefix_rule(..., decision="forbidden")` in `.codex/rules/`) and `workspace-write` sandboxing, which already makes `.git` and `.codex` read-only.
+- **Cursor:** `beforeShellExecution` and `preToolUse` for commands and writes, `beforeReadFile` for credential reads, with `failClosed: true`.
+- **Repo host:** a ruleset that blocks force-pushes to main, and protected environments with required reviewers for deploys. These cover the worst cases even with no agent hook installed.
+
+### 2. Merge gate
+
+**Rule.** Merge only when, checked just before the merge: the branch is rebased on current main and CI passed on that commit; main itself is green; the latest review's `loop-review` line exists and shows 0 blocking; every review comment has a reply with a fix commit or a follow-up task ID, and every thread is resolved; each follow-up task named exists in the tracker, linked to this task; the acceptance checks pass. Merge one PR at a time.
+
+**Script.** `harness/merge-gate.sh <pr>`, called by a pre-tool hook matching the merge command (`gh pr merge`) and the repo host's MCP merge tool.
+
+- **Claude Code, Codex, Cursor:** pre-tool hook on shell and MCP calls that runs the script and denies on any failure.
+- **Repo host (strongest):** a ruleset on main requiring status checks to pass (including `loop-review` from rule 3), branches to be up to date, and conversations to be resolved. That covers everything except "each follow-up exists in the tracker" and "acceptance checks pass", which stay in the script or a CI job. With these set, no agent can merge around the gate, hooks or not.
+
+### 3. Parsed review verdict
+
+**Rule.** The loop reads the verdict and counts from the machine line at the end of the reviewer's summary, `<!-- loop-review: {"verdict": …, "blocking": N, "nonblocking": N} -->`, on the repo host, never from the reviewer's report. A missing or unparseable line counts as no verdict and the review runs again.
+
+**Script.** `harness/review-verdict.sh <pr>`, used by the merge gate and the done check.
+
+- **All three agents:** called from the merge-gate hook. No separate event needed.
+- **Repo host:** `templates/ci/loop-review.yml` runs on review and comment events, parses the latest line and sets a `loop-review` status: failing when blocking > 0 or the line is missing. Make it a required check in the ruleset.
+
+### 4. Done check, keep going
+
+**Rule.** The parent keeps working until the goal is done or waiting on the human. Done means every task (follow-ups included) merged, none open or in flight, every **Done when** check passing and main green. Every round ends with a STATUS block of raw command output.
+
+**Script.** `harness/loop-status.sh` queries the tracker and repo host itself and exits 0 for done or waiting, non-zero otherwise.
+
+- **Claude Code:** `/goal` works but is the weaker option: its evaluator is a small model that runs no tools and judges only the transcript, which is why `LOOP.md` asks for the STATUS block. A `Stop` command hook that runs `loop-status.sh` and returns `{"decision": "block", "reason": …}` checks the real state instead. Claude Code caps consecutive stop-hook continuations at 8; raise it with `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` for long runs.
+- **Codex:** `/goal` (on by default) or a `Stop` hook returning `decision: "block"`, whose reason becomes the next prompt.
+- **Cursor:** `stop` hook returning `followup_message`. Its `loop_limit` defaults to 5 follow-ups; set it to `null` and let `loop-status.sh` decide.
+- **Repo host:** nothing.
+
+### 5. Turn or budget limit
+
+**Rule.** Stop after the turn or time limit in `GOAL.md` (default 200 turns) and post why.
+
+- **Claude Code:** `claude -p --max-turns 200` in print mode. `/goal` has no limit of its own, so the start command's condition carries one. The stop hook can also count rounds.
+- **Codex:** no max-turns setting found; `goals.max_goal_token_budget` caps a goal by tokens. The stop hook can count rounds.
+- **Cursor:** the stop hook's `loop_count` input lets `loop-status.sh` stop at the limit.
+
+### 6. Failure and review-cycle limits
+
+**Rule.** A task stops and asks the human after 3 failed tries (each with a different approach) or 3 review cycles with blocking findings still open (limits from `GOAL.md`).
+
+**Script.** `harness/subagent-gate.sh` reads the task's `loop-state` (`tries`, `review_cycle`) from the tracker and refuses to start another author or reviewer past the limit.
+
+- **Claude Code:** `PreToolUse` on the `Agent` tool runs the gate. Partial: the gate needs to know which task a subagent is for, so the parent must put the task ID in the description, and that's a convention the model has to follow.
+- **Codex:** has `SubagentStart`; whether it can deny isn't documented in what I read.
+- **Cursor:** `subagentStart` can deny. Partial for the same reason as Claude Code.
+- **Repo host:** nothing.
+
+### 7. Parallel task limit
+
+**Rule.** At most 3 tasks in flight (from `GOAL.md`).
+
+- **Claude Code:** the subagent gate counts in-progress tasks in the tracker and denies a new author past the limit.
+- **Codex:** `agents.max_concurrent_threads_per_session` is a native cap, but it counts every subagent, reviewers included, so set it to cover authors plus reviewers.
+- **Cursor:** `subagentStart` gate, as for Claude Code.
+
+### 8. Model tier and escalation
+
+**Rule.** Small tasks get the fast tier, large tasks and every review the strong tier. No router model. A fast-tier task moves to the strong tier when CI fails twice or blocking findings remain after its first review cycle.
+
+- **All three agents:** define the authors and the reviewer as subagents with a pinned model (`model` in Claude Code and Cursor agent frontmatter, in Codex's agent TOML). Picking the right agent is then a name, not a model choice.
+- **Claude Code:** the `Agent` tool input includes `model`, so the subagent gate can check it against the task's size and escalation state. A permission rule like `Agent(model:opus)` can also gate it.
+- **Cursor:** `subagentStart` gate, if its input names the agent (not checked).
+- **Codex:** pinned agents only; a gate on the start is unverified.
+- The escalation decision itself (when to switch) stays in the skill; the gate only refuses a tier that contradicts the recorded state.
+
+### 9. Ask before a merge that deploys
+
+**Rule.** If merging deploys, the loop asks the human first unless `GOAL.md` says the loop may merge anyway.
+
+- **All three agents:** part of `merge-gate.sh`, which reads "Merging deploys" from `GOAL.md`.
+- **Repo host:** a protected environment with required reviewers. This doesn't stop the merge, but holds the deploy job until a human approves, which is the part that matters.
+
+### 10. Reviewer is read-only
+
+**Rule.** The cold reviewer comments only: no commits, approvals, merges or resolved threads. It never sees the author's brief, report or reasoning.
+
+- **Claude Code:** the reviewer agent's `disallowedTools` removes `Edit` and `Write`, and the hard-stop hook denies `git push`, `gh pr merge`, approvals and thread resolution when the hook input's `agent_type` is the reviewer. Isolation is native: a subagent starts with a fresh context.
+- **Cursor:** `readonly: true` on the reviewer agent. Whether that blocks shell commands like `gh pr review --approve` isn't documented in what I read, so keep the hook too.
+- **Codex:** unverified whether a custom agent can be made read-only or whether hook input names the agent.
+- **Repo host:** run reviews under a bot identity whose token can comment but not push or merge.
+
+### 11. Author stays on its own branch and starts no subagents
+
+**Rule.** An author never touches main or another task's branch, and starts no subagents of its own.
+
+- **Claude Code:** the hard-stop hook compares the push target with the branch in the author's worktree. Leave `Agent` out of the author agent's tools, or set `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1`, which stops nesting below the parent's subagents.
+- **Cursor:** subagents nest one level only, so the no-subagents half is native. Branch checks via `beforeShellExecution`.
+- **Codex:** branch checks via the pre-tool hook. No maximum nesting depth is documented.
+- **Repo host:** rulesets can restrict pushes to main; they can't tell one task's agent from another's on the same identity.
+
+### 12. Only remove the loop's own worktrees
+
+**Rule.** Never remove a worktree the loop didn't create (folder and branch carry the `loop-` prefix).
+
+- **All three agents:** the hard-stop hook denies `git worktree remove` on a path without the prefix. Claude Code also has a `WorktreeRemove` event; whether it can block wasn't checked.
+
+### 13. Hooks cover subagents
+
+**Rule.** Every subagent runs under the same hard stops as the parent.
+
+- **Claude Code:** yes. Hooks from settings and plugins fire for subagents' tool calls, with `agent_id` and `agent_type` in the input.
+- **Codex, Cursor:** not confirmed in the docs read. Test before relying on it; until then, each subagent's brief repeats the hard stops.
+
+### What stays in the skills on purpose
+
+These are judgment, or need the model's own reading, so no harness enforces them:
+
+- intake: what to infer, what to ask, batching the questions
+- decomposing the goal, sizing tasks, the dependency graph
+- how to review and what counts as blocking
+- fixing, handing on or disputing each comment
+- writing tracker state before starting a subagent, and claiming progress only with evidence (the done check and merge gate catch the worst failures of these)
+
+## Not yet verified
+
+- Codex: whether `SubagentStart` can deny (rules 6 to 8), whether a custom agent can be read-only or is named in hook input (rule 10), and whether hooks fire inside subagents (rule 13).
+- Cursor: whether `readonly: true` also blocks shell commands such as approving a PR (rule 10), whether `subagentStart` input names the agent (rule 8), and whether hooks fire inside subagents (rule 13).
+- Claude Code: whether the `WorktreeRemove` event can block (rule 12), and whether a plugin can ship permission deny rules (rule 1).
+
+- Cursor: whether `.cursor-plugin/plugin.json` ships hooks through its `hooks` field, whether `CURSOR_PLUGIN_ROOT` is set for plugin hooks, and whether `failClosed` applies to every event in `cursor/hooks.json`. Not yet run in Cursor.
+- Codex: the hooks were written to its documented input and exit codes but not yet run in Codex.
+
+Until these are checked, each subagent's brief repeats the hard stops.
+
+## Sources
+
+Read on 2026-12-09.
+
+- Claude Code: [hooks](https://code.claude.com/docs/en/hooks), [/goal](https://code.claude.com/docs/en/goal), [subagents](https://code.claude.com/docs/en/sub-agents), [permissions](https://code.claude.com/docs/en/permissions), [CLI](https://code.claude.com/docs/en/cli-reference)
+- Codex: [hooks](https://learn.chatgpt.com/docs/hooks), [rules](https://learn.chatgpt.com/docs/agent-configuration/rules), [subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents), [goals](https://learn.chatgpt.com/use-cases/follow-goals), [config reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+- Cursor: [hooks](https://docs.grok.com/build/agents-window/hooks), [subagents](https://docs.grok.com/build/agents-window/subagents)
