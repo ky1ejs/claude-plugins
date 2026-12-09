@@ -1,19 +1,40 @@
-name: Version Check
+name: Checks
 
 on:
   push:
     branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
-  check-versions:
+  versions:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout with history
         uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Check version bumps
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'HEAD~1' }}
+        run: .github/scripts/check-versions.sh "$BASE"
+
+      - name: Check manifests and catalogs agree
+        run: scripts/validate.sh
+
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck -x
+
+      - name: Harness tests
         run: |
-          chmod +x .github/scripts/check-versions.sh
-          .github/scripts/check-versions.sh
+          git config --global user.name ci
+          git config --global user.email ci@example.com
+          plugins/agent-loop/harness/tests/run.sh

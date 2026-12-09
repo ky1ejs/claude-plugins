@@ -5,14 +5,55 @@
     "url": "https://github.com/ky1ejs"
   },
   "metadata": {
-    "description": "Personal collection of Claude Code plugins"
+    "description": "Plugins for coding agents: skills every agent reads, with thin manifests and hooks for Claude Code, Codex and Cursor",
+    "version": "1.0.0"
   },
   "plugins": [
+    {
+      "name": "agent-loop",
+      "source": "./plugins/agent-loop",
+      "description": "Runs a long goal as a loop of tracked tasks worked to merged PRs: intake that asks only for the gaps, tasks in the team's tracker, author subagents, a cold adversarial review on every PR, and a harness that enforces the hard stops and the merge gate",
+      "version": "0.1.0",
+      "displayName": "Agent Loop",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/agent-loop",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "keywords": [
+        "agent-loop",
+        "orchestration",
+        "subagents",
+        "code-review",
+        "merge-gate",
+        "hooks"
+      ]
+    },
+    {
+      "name": "spec-workflow",
+      "source": "./plugins/spec-workflow",
+      "description": "Spec-driven development workflow: explore ideas, write specs, review with AI personas, and execute implementations",
+      "version": "1.1.0",
+      "displayName": "Spec Workflow",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/spec-workflow",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "keywords": [
+        "specs",
+        "planning",
+        "workflow",
+        "review"
+      ]
+    },
     {
       "name": "ios-engineer",
       "source": "./plugins/ios-engineer",
       "description": "iOS development tools with visual feedback via iOS Simulator MCP integration",
-      "version": "1.1.1",
+      "version": "1.2.0",
       "displayName": "iOS Engineer",
       "author": {
         "name": "Kyle Satti",
@@ -29,65 +70,10 @@
       ]
     },
     {
-      "name": "spec-workflow",
-      "source": "./plugins/spec-workflow",
-      "description": "Spec-driven development workflow: explore ideas, write specs, review with AI personas, and execute implementations",
-      "version": "1.0.1",
-      "displayName": "Spec Workflow",
-      "author": {
-        "name": "Kyle Satti",
-        "url": "https://github.com/ky1ejs"
-      },
-      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/spec-workflow",
-      "repository": "https://github.com/ky1ejs/claude-plugins",
-      "keywords": [
-        "specs",
-        "planning",
-        "workflow",
-        "review"
-      ]
-    },
-    {
-      "name": "rebase-main",
-      "source": "./plugins/rebase-main",
-      "description": "Rebases the current branch onto the latest default branch, automatically resolving merge conflicts",
-      "version": "1.0.2",
-      "displayName": "Rebase on Main",
-      "author": {
-        "name": "Kyle Satti",
-        "url": "https://github.com/ky1ejs"
-      },
-      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/rebase-main",
-      "repository": "https://github.com/ky1ejs/claude-plugins",
-      "keywords": [
-        "git",
-        "rebase",
-        "conflicts"
-      ]
-    },
-    {
-      "name": "pr-review-handler",
-      "source": "./plugins/pr-review-handler",
-      "description": "Processes PR review comments by assessing feedback, planning actions, implementing changes, and responding to reviewers",
-      "version": "1.2.0",
-      "displayName": "PR Review Handler",
-      "author": {
-        "name": "Kyle Satti",
-        "url": "https://github.com/ky1ejs"
-      },
-      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/pr-review-handler",
-      "repository": "https://github.com/ky1ejs/claude-plugins",
-      "keywords": [
-        "github",
-        "pull-request",
-        "code-review"
-      ]
-    },
-    {
       "name": "pr-reviewer",
       "source": "./plugins/pr-reviewer",
       "description": "Thoroughly reviews a GitHub PR and posts inline review comments on the specific lines with feedback; supports GitHub Enterprise and feeds pr-review-handler",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "displayName": "PR Reviewer",
       "author": {
         "name": "Kyle Satti",
@@ -102,10 +88,46 @@
       ]
     },
     {
+      "name": "pr-review-handler",
+      "source": "./plugins/pr-review-handler",
+      "description": "Processes PR review comments by assessing feedback, planning actions, implementing changes, and responding to reviewers",
+      "version": "1.3.0",
+      "displayName": "PR Review Handler",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/pr-review-handler",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "keywords": [
+        "github",
+        "pull-request",
+        "code-review"
+      ]
+    },
+    {
+      "name": "rebase-main",
+      "source": "./plugins/rebase-main",
+      "description": "Rebases the current branch onto the latest default branch, automatically resolving merge conflicts",
+      "version": "1.0.3",
+      "displayName": "Rebase on Main",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/rebase-main",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "keywords": [
+        "git",
+        "rebase",
+        "conflicts"
+      ]
+    },
+    {
       "name": "concise",
       "source": "./plugins/concise",
       "description": "Always-on output style that makes Claude lead with the answer, cut AI tells, and write with controlled-language precision, plus a /concise skill to rewrite existing text",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "displayName": "Concise & Precise",
       "author": {
         "name": "Kyle Satti",

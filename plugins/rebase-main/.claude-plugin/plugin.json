@@ -1,7 +1,7 @@
 {
   "name": "rebase-main",
   "displayName": "Rebase on Main",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Rebases the current branch onto the latest default branch, automatically resolving merge conflicts",
   "author": {
     "name": "Kyle Satti",

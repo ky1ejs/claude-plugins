@@ -58,6 +58,7 @@ gh auth status --hostname "$HOST" >/dev/null 2>&1 || die "gh is not authenticate
 
 # --- GraphQL query ---
 
+# shellcheck disable=SC2016 # GraphQL variables, not shell ones
 QUERY='
 query($owner: String!, $repo: String!, $number: Int!, $threadCursor: String) {
   repository(owner: $owner, name: $repo) {

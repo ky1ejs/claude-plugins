@@ -22,7 +22,7 @@ Creates and bootstraps a git worktree for isolated development work.
 
 ## Configuration
 
-Check for `.claude/spec-workflow/config.yaml`:
+Check for `.agents/spec-workflow/config.yaml`, or `.claude/spec-workflow/config.yaml` in projects set up by earlier versions (then read every path below from `.claude/spec-workflow/`):
 
 ```yaml
 paths:

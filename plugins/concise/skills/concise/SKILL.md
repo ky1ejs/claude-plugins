@@ -1,16 +1,16 @@
 ---
 name: concise
-description: "Rewrite text so it leads with the answer, carries no AI tells, and cannot be misread. Use when asked to make something more concise, tighten, trim, punch up, de-slop, or remove AI-sounding writing from a response, spec, plan, commit message, PR description, README, doc, or code comment. Also use inside a subagent to check your own output before returning it, since the plugin's always-on output style does not reach subagents. Not for creative or marketing copy."
+description: "Rewrite text so it leads with the answer, carries no AI tells, and cannot be misread. Use when asked to make something more concise, tighten, trim, punch up, de-slop, or remove AI-sounding writing from a response, spec, plan, commit message, PR description, README, doc, or code comment. Also use inside a subagent to check your own output before returning it, since an always-on version of these rules may not reach subagents. Not for creative or marketing copy."
 ---
 
 # Concise & Precise
 
-The full ruleset lives in `${CLAUDE_PLUGIN_ROOT}/output-styles/concise.md`. Read it before any careful rewrite. This file is the procedure.
+The full ruleset lives in `rules.md`, beside this file. Read it before any careful rewrite. This file is the procedure.
 
-While the `concise` plugin is enabled, those rules already apply to the main conversation through the output style. This skill exists for three cases:
+Where the agent loads these rules on every turn (some tools can, through an always-on style or rules file), they already apply to the main conversation. This skill exists for three cases:
 
 1. Rewriting text that already exists — the user's, or your own earlier output.
-2. Running inside a subagent, where the output style does not apply. Check your final response against the scan below before returning it.
+2. Running inside a subagent, where an always-on style may not apply. Check your final response against the scan below before returning it.
 3. Auditing a file — a README, a spec, a set of code comments — rule by rule.
 
 ## Pick the treatment first

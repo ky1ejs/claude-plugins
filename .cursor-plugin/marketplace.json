@@ -1,0 +1,142 @@
+{
+  "name": "ky1ejs-plugins",
+  "owner": {
+    "name": "Kyle Satti"
+  },
+  "metadata": {
+    "description": "Plugins for coding agents: skills every agent reads, with thin manifests and hooks for Claude Code, Codex and Cursor",
+    "version": "1.0.0",
+    "pluginRoot": "plugins"
+  },
+  "plugins": [
+    {
+      "name": "agent-loop",
+      "source": "agent-loop",
+      "description": "Runs a long goal as a loop of tracked tasks worked to merged PRs: intake that asks only for the gaps, tasks in the team's tracker, author subagents, a cold adversarial review on every PR, and a harness that enforces the hard stops and the merge gate",
+      "version": "0.1.0",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/agent-loop",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "license": "MIT",
+      "keywords": [
+        "agent-loop",
+        "orchestration",
+        "subagents",
+        "code-review",
+        "merge-gate",
+        "hooks"
+      ]
+    },
+    {
+      "name": "spec-workflow",
+      "source": "spec-workflow",
+      "description": "Spec-driven development workflow: explore ideas, write specs, review with AI personas, and execute implementations",
+      "version": "1.1.0",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/spec-workflow",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "keywords": [
+        "specs",
+        "planning",
+        "workflow",
+        "review"
+      ]
+    },
+    {
+      "name": "ios-engineer",
+      "source": "ios-engineer",
+      "description": "iOS development skill with visual feedback through the iOS Simulator MCP server",
+      "version": "1.2.0",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/ios-engineer",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "keywords": [
+        "ios",
+        "swift",
+        "xcode",
+        "simulator",
+        "mobile"
+      ]
+    },
+    {
+      "name": "pr-reviewer",
+      "source": "pr-reviewer",
+      "description": "Thoroughly reviews a GitHub PR and posts inline review comments on the specific lines with feedback; supports GitHub Enterprise and feeds pr-review-handler",
+      "version": "1.1.1",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/pr-reviewer",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "keywords": [
+        "github",
+        "pull-request",
+        "code-review"
+      ]
+    },
+    {
+      "name": "pr-review-handler",
+      "source": "pr-review-handler",
+      "description": "Processes PR review comments by assessing feedback, planning actions, implementing changes, and responding to reviewers",
+      "version": "1.3.0",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/pr-review-handler",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "keywords": [
+        "github",
+        "pull-request",
+        "code-review"
+      ]
+    },
+    {
+      "name": "rebase-main",
+      "source": "rebase-main",
+      "description": "Rebases the current branch onto the latest default branch, automatically resolving merge conflicts",
+      "version": "1.0.3",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/rebase-main",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "keywords": [
+        "git",
+        "rebase",
+        "conflicts"
+      ]
+    },
+    {
+      "name": "concise",
+      "source": "concise",
+      "description": "Rules and a rewrite skill that make an agent lead with the answer, cut AI tells, and write with controlled-language precision. Where the agent supports an always-on style, the rules load on every turn",
+      "version": "1.1.0",
+      "author": {
+        "name": "Kyle Satti",
+        "url": "https://github.com/ky1ejs"
+      },
+      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/concise",
+      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "license": "MIT",
+      "keywords": [
+        "output-style",
+        "concise",
+        "writing",
+        "clarity",
+        "anti-slop"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 ---
 name: pr-reviewer
-description: Thoroughly reviews a GitHub pull request and posts inline review comments anchored to the exact lines it has feedback on. Spawns review sub-agents (parallel lenses for bugs, security, edge cases, tests, design), scores findings by confidence, filters false positives, and posts one PR review with per-line comments plus a summary. Works against github.com AND GitHub Enterprise Server. Use this whenever the user wants to review a PR, generate line-level feedback on a PR, "leave comments on" or "critique" a pull request, or produce actionable review comments to then process with pr-review-handler. Reach for this for arbitrary PR URLs and Enterprise hosts; for reviewing your own current branch on github.com, the built-in /code-review --comment is a lighter alternative.
+description: Thoroughly reviews a GitHub pull request and posts inline review comments anchored to the exact lines it has feedback on. Spawns review sub-agents (parallel lenses for bugs, security, edge cases, tests, design), scores findings by confidence, filters false positives, and posts one PR review with per-line comments plus a summary. Works against github.com AND GitHub Enterprise Server. Use this whenever the user wants to review a PR, generate line-level feedback on a PR, "leave comments on" or "critique" a pull request, or produce actionable review comments to then process with pr-review-handler. Reach for this for arbitrary PR URLs and Enterprise hosts.
 argument-hint: "[pr-url]"
 allowed-tools:
   - Bash(bash */fetch-pr.sh *)
@@ -31,7 +31,7 @@ Why this matters: skipping straight to a fix loses the reviewer's feedback as a 
 ## When to use this vs. the alternatives
 
 - **`pr-reviewer` (this skill)** — review an arbitrary PR by URL, especially on **GitHub Enterprise**, and produce inline line-anchored comments you can then feed to `pr-review-handler`. Full control over the posted comments and the host.
-- **`/code-review --comment`** (built-in) — lighter option when you're on **github.com** and already checked out on the PR's branch (it reviews your *current working diff*). It fans out many agents and carries a token-cost warning; prefer it for quick self-review, not for arbitrary/Enterprise PRs.
+- **Your agent's built-in review command**, if it has one — lighter option when you're on **github.com** and already checked out on the PR's branch (such commands usually review your *current working diff*). Prefer it for quick self-review, not for arbitrary/Enterprise PRs.
 
 ---
 

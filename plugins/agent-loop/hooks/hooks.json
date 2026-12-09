@@ -1,0 +1,17 @@
+{
+  "description": "agent-loop hard stops and merge gate. A no-op unless a loop run is active in the repo.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Write|Edit|MultiEdit|NotebookEdit|NotebookRead|Grep|Glob|LS|apply_patch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/harness/hard-stops.sh",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

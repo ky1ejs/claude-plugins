@@ -1,6 +1,6 @@
 # Built-in Spec Template
 
-Use this template when creating specification files. Users can override this by providing `.claude/spec-workflow/templates/spec.md` in their project.
+Use this template when creating specification files. Users can override this by providing `.agents/spec-workflow/templates/spec.md` in their project.
 
 ---
 
@@ -116,7 +116,7 @@ Sequential tasks organized for execution.
 
 > **Note:** Only include this section if the implementation has meaningful parallelization opportunities (multiple independent tasks, cross-service work, or 3+ steps with no dependencies between some). Omit for sequential or simple implementations.
 
-Tasks grouped for concurrent execution by Claude Code sub-agents.
+Tasks grouped for concurrent execution by subagents.
 
 ### Parallel Group 1: [Name]
 

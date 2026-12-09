@@ -19,7 +19,7 @@ Executes implementation specs (typically created by the spec-writer skill). Foll
 
 ## Configuration
 
-Check for `.claude/spec-workflow/config.yaml`:
+Check for `.agents/spec-workflow/config.yaml`, or `.claude/spec-workflow/config.yaml` in projects set up by earlier versions (then read every path below from `.claude/spec-workflow/`):
 
 ```yaml
 paths:
@@ -137,7 +137,7 @@ For each task in the current batch:
 If spec includes a Sub-agent Parallelization Plan:
 
 1. **Identify independent tasks** in current group
-2. **Launch sub-agents** using Task tool for parallel execution
+2. **Launch subagents** for parallel execution
 3. **Wait for all agents** to complete before proceeding
 4. **Collect results** and verify all succeeded
 

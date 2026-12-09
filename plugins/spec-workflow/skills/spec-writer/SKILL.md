@@ -27,7 +27,7 @@ Interactive specification writer that transforms ideas into actionable implement
 
 ## Configuration
 
-Check for `.claude/spec-workflow/config.yaml` in the project:
+Check for `.agents/spec-workflow/config.yaml`, or `.claude/spec-workflow/config.yaml` in projects set up by earlier versions (then read every path below from `.claude/spec-workflow/`):
 
 ```yaml
 paths:
@@ -46,13 +46,13 @@ spec:
 
 ### Philosophy Injection
 
-If `.claude/spec-workflow/philosophy/spec-standards.md` exists, read it and incorporate its guidance. This file contains the user's standards for what makes a good spec.
+If `.agents/spec-workflow/philosophy/spec-standards.md` exists, read it and incorporate its guidance. This file contains the user's standards for what makes a good spec.
 
 ### Template
 
 Use template from (in priority order):
 1. `--template` argument
-2. `.claude/spec-workflow/templates/spec.md` in project
+2. `.agents/spec-workflow/templates/spec.md` in project
 3. Built-in template (see references/spec-template.md)
 
 ---

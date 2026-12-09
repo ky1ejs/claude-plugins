@@ -24,7 +24,7 @@ Scaffolds the spec-workflow configuration structure in your project.
 ### Minimal (`--minimal`)
 
 ```
-.claude/
+.agents/
 └── spec-workflow/
     └── config.yaml         # Commented config with all options
 ```
@@ -32,7 +32,7 @@ Scaffolds the spec-workflow configuration structure in your project.
 ### Full (`--full`, default)
 
 ```
-.claude/
+.agents/
 └── spec-workflow/
     ├── config.yaml         # Commented config
     ├── philosophy/
@@ -48,7 +48,7 @@ Scaffolds the spec-workflow configuration structure in your project.
 ### Philosophy Only (`--philosophy-only`)
 
 ```
-.claude/
+.agents/
 └── spec-workflow/
     ├── philosophy/
     │   ├── exploration.md
@@ -63,7 +63,8 @@ Scaffolds the spec-workflow configuration structure in your project.
 ## Process
 
 1. **Check for existing config**
-   - If `.claude/spec-workflow/` exists, ask user before overwriting
+   - If `.agents/spec-workflow/` exists, ask user before overwriting
+   - If only the older `.claude/spec-workflow/` exists, tell the user and ask whether to move it to `.agents/spec-workflow/` or leave it
    - Options: Skip existing files / Overwrite all / Cancel
 
 2. **Detect project structure**
@@ -73,7 +74,7 @@ Scaffolds the spec-workflow configuration structure in your project.
 
 3. **Create directory structure**
    ```bash
-   mkdir -p .claude/spec-workflow/{philosophy,personas,templates}
+   mkdir -p .agents/spec-workflow/{philosophy,personas,templates}
    ```
 
 4. **Generate config.yaml**
@@ -92,7 +93,7 @@ Scaffolds the spec-workflow configuration structure in your project.
 
 8. **Report completion**
    ```
-   Spec workflow configuration created at .claude/spec-workflow/
+   Spec workflow configuration created at .agents/spec-workflow/
 
    Files created:
    - config.yaml (customize paths and services)

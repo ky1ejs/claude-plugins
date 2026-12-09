@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Checks that a PR may merge (LOOP.md step 9) and lists every check that fails.
+#
+#   - the PR isn't a draft
+#   - its branch has every commit on the base branch (rebased on current main)
+#   - every check on its head commit passed, and there is at least one
+#     (unless GOAL.md says "- require-ci: no")
+#   - the base branch's latest commit has no failed checks
+#   - the latest review's loop-review line says "ok to merge" with 0 blocking,
+#     and covers the PR's current changes (review-verdict.sh)
+#   - no review thread is unresolved
+#   - if GOAL.md says "- merging-deploys: yes", it also says "- may-merge-deploys: yes"
+#
+# What it can't see: follow-up tasks in the tracker and the task's acceptance
+# checks. Those stay with the agent (LOOP.md step 9).
+#
+# Usage: merge-gate.sh <pr|CURRENT> [repo-dir] [owner/repo]. Exit 0 to allow,
+# 1 to refuse.
+# Needs: gh, signed in; jq.
+
+set -u
+HARNESS_DIR=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=lib.sh
+. "$HARNESS_DIR/lib.sh"
+
+PR=${1:-}
+DIR=${2:-$PWD}
+REPO_ARG=${3:-}
+if [ -z "$PR" ]; then
+  echo "usage: merge-gate.sh <pr|CURRENT> [repo-dir] [owner/repo]" >&2
+  exit 64
+fi
+for tool in gh jq; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "- $tool is not installed, so the merge gate can't run." >&2; exit 1; }
+done
+cd "$DIR" || exit 1
+al_find_run_dir "$DIR" || true
+
+FAILS=""
+fail() {
+  FAILS="$FAILS- $1
+"
+}
+
+pr_args=()
+[ "$PR" = CURRENT ] || pr_args+=("$PR")
+[ -z "$REPO_ARG" ] || pr_args+=(--repo "$REPO_ARG")
+
+if ! info=$(gh pr view ${pr_args[@]+"${pr_args[@]}"} --json number,url,isDraft,state,baseRefName,headRefOid,statusCheckRollup 2>&1); then
+  echo "- Couldn't read PR $PR: $info" >&2
+  exit 1
+fi
+
+number=$(printf '%s' "$info" | jq -r '.number')
+url=$(printf '%s' "$info" | jq -r '.url')
+base=$(printf '%s' "$info" | jq -r '.baseRefName')
+head=$(printf '%s' "$info" | jq -r '.headRefOid')
+# https://<host>/<owner>/<repo>/pull/<n>
+host=$(printf '%s' "$url" | sed -E 's#^https?://([^/]+)/.*#\1#')
+repo=$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/.*#\1#')
+owner=${repo%%/*}
+name=${repo#*/}
+api() { gh api --hostname "$host" "$@"; }
+
+[ "$(printf '%s' "$info" | jq -r '.state')" = OPEN ] || fail "PR $number isn't open."
+[ "$(printf '%s' "$info" | jq -r '.isDraft')" = false ] || fail "PR $number is a draft."
+
+# Rebased on current main.
+if behind=$(api "repos/$repo/compare/$base...$head" --jq '.behind_by' 2>/dev/null); then
+  [ "$behind" = 0 ] || fail "The branch is $behind commits behind $base. Rebase it and let CI run again."
+else
+  fail "Couldn't compare the branch with $base."
+fi
+
+# The PR's own checks.
+require_ci=$(al_setting require-ci yes)
+checks=$(printf '%s' "$info" | jq -r '
+  (.statusCheckRollup // [])[]
+  | if .__typename == "StatusContext"
+    then "\(.context)\t\(.state)"
+    else "\(.name)\t\(if .status == "COMPLETED" then .conclusion else .status end)"
+    end')
+if [ -z "$checks" ]; then
+  [ "$require_ci" = no ] || fail "No CI checks ran on the PR's head commit."
+else
+  while IFS="$(printf '\t')" read -r check_name state; do
+    case "$state" in
+      SUCCESS|NEUTRAL|SKIPPED) ;;
+      *) fail "Check \"$check_name\" is $state on the PR." ;;
+    esac
+  done <<CHECKS_EOF
+$checks
+CHECKS_EOF
+fi
+
+# Main itself is green.
+if main_bad=$(api "repos/$repo/commits/$base/check-runs?per_page=100" --jq '
+    [.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name] | join(", ")' 2>/dev/null); then
+  [ -z "$main_bad" ] || fail "$base is red: $main_bad. Fix main first (LOOP.md: Watching main)."
+else
+  fail "Couldn't read $base's checks."
+fi
+main_state=$(api "repos/$repo/commits/$base/status" --jq '.state' 2>/dev/null)
+case "$main_state" in
+  failure|error) fail "$base's commit status is $main_state." ;;
+esac
+
+# The cold review's verdict.
+if verdict=$("$HARNESS_DIR/review-verdict.sh" "$number" "$DIR" "$repo" 2>&1); then
+  v=$(printf '%s' "$verdict" | jq -r '.verdict')
+  b=$(printf '%s' "$verdict" | jq -r '.blocking')
+  if [ "$v" != "ok to merge" ] || [ "$b" != 0 ]; then
+    fail "The latest review says \"$v\" with $b blocking findings."
+  fi
+  if [ "$(printf '%s' "$verdict" | jq -r '.current')" != true ]; then
+    fail "The latest review was on $(printf '%s' "$verdict" | jq -r '.commit'), and the PR's changes are different now. Run the cold review again."
+  fi
+else
+  fail "$verdict"
+fi
+
+# Every thread resolved.
+# shellcheck disable=SC2016
+open_threads=$(api graphql -F owner="$owner" -F name="$name" -F number="$number" -f query='
+  query($owner: String!, $name: String!, $number: Int!) {
+    repository(owner: $owner, name: $name) {
+      pullRequest(number: $number) {
+        reviewThreads(first: 100) { nodes { isResolved } }
+      }
+    }
+  }' --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length' 2>/dev/null)
+case "$open_threads" in
+  0) ;;
+  ''|*[!0-9]*) fail "Couldn't read the PR's review threads." ;;
+  *) fail "$open_threads review threads are unresolved. Each needs a fix or a follow-up task, then resolving." ;;
+esac
+
+# A merge that deploys waits for the human.
+# Anything but a plain "no" counts as deploying, so a typo fails safe.
+deploys=$(al_setting merging-deploys no | tr '[:upper:]' '[:lower:]')
+may=$(al_setting may-merge-deploys no | tr '[:upper:]' '[:lower:]')
+if [ "$deploys" != no ] && [ "$may" != yes ]; then
+  fail "Merging deploys (GOAL.md: merging-deploys). Ask the human before this merge."
+fi
+
+if [ -n "$FAILS" ]; then
+  printf '%s' "$FAILS" >&2
+  exit 1
+fi
+echo "Merge gate passed for PR $number."

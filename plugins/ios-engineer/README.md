@@ -1,6 +1,6 @@
 # iOS Engineer Plugin
 
-This plugin provides Claude Code with iOS development capabilities including visual feedback via iOS Simulator automation.
+This plugin gives a coding agent iOS development capabilities including visual feedback via iOS Simulator automation.
 
 ## Features
 
@@ -9,10 +9,10 @@ This plugin provides Claude Code with iOS development capabilities including vis
 
 ## Setup
 
-Run the setup script to install required dependencies:
+Run `setup.sh` from this plugin's folder to install the required dependencies:
 
 ```bash
-.claude/plugins/ios-engineer/setup.sh
+./setup.sh
 ```
 
 ### Manual Installation
@@ -50,7 +50,7 @@ The skill automatically activates when working on files in `/ios/`. It provides:
 
 ## MCP Servers
 
-This plugin bundles two MCP servers:
+This plugin bundles one MCP server, declared in `mcp.json`:
 
 | Server | Purpose |
 |--------|---------|
@@ -60,7 +60,7 @@ This plugin bundles two MCP servers:
 
 **MCP tools not working?**
 1. Ensure you've run the setup script
-2. Restart Claude Code after setup
+2. Restart your agent after setup
 3. Check that a simulator is booted: `xcrun simctl list devices`
 
 **IDB errors?**

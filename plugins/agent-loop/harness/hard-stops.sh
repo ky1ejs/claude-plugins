@@ -1,0 +1,598 @@
+#!/usr/bin/env bash
+# Pre-tool hook: the loop's hard stops (LOOP.md: Hard stops).
+#
+# Reads the hook's JSON on stdin and blocks, with exit 2, a step that would:
+#   - push to the main branch, force-push without --force-with-lease, or
+#     force-push or delete a branch outside the loop's prefix
+#   - read or write credential files
+#   - write CI configuration, agent hook settings, or the run's GOAL.md and
+#     active marker, or remove the folder that holds them
+#   - match a "- deny: <regex>" line in the run's GOAL.md (deploy commands,
+#     migrations, anything else the human listed)
+#   - merge a PR that fails the merge gate (merge-gate.sh), or merge in a way
+#     the gate can't check
+#   - post a loop-review verdict from any agent but the cold reviewer
+#   - change anything while running as the cold reviewer
+#
+# Shell commands are split into words the way a shell would (quotes, chains,
+# subshells, "bash -c"), then checked word by word. That catches an agent's
+# ordinary commands, not a determined bypass such as a script that pushes for
+# it. The repo host's branch rules are the stronger layer for pushes and merges.
+#
+# Usage in a hook: hard-stops.sh [--cursor]
+
+set -u
+HARNESS_DIR=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=lib.sh
+. "$HARNESS_DIR/lib.sh"
+
+al_parse_args "$@"
+al_read_input
+
+CWD=$(al_cwd)
+al_find_run_dir "$CWD" || al_allow
+
+if ! al_has_jq; then
+  al_deny "jq is not installed, so the hard stops can't read this step. Install jq."
+fi
+
+TOOL=$(al_json '.tool_name')
+EVENT=$(al_json '.hook_event_name')
+AGENT_TYPE=$(al_json '.agent_type')
+# Claude Code and Codex: tool_input.command. Cursor beforeShellExecution: command.
+CMD=$(al_json '(.tool_input | objects | .command) // .command')
+PATHS=$(al_json '[(.tool_input | objects | .file_path, .path, .notebook_path), .file_path] | map(select(type == "string")) | .[]')
+MCP_INPUT=$(al_json '(if (.tool_input | type) == "string" then (.tool_input | try fromjson catch {}) else .tool_input end) | tojson')
+
+BRANCH_PREFIX=$(al_setting branch-prefix "loop/")
+WORKTREE_PREFIX=$(al_setting worktree-prefix "loop-")
+MAIN_BRANCH=$(al_setting main-branch "")
+if [ -z "$MAIN_BRANCH" ]; then
+  MAIN_BRANCH=$(git -C "$CWD" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^[^/]*/##')
+  [ -n "$MAIN_BRANCH" ] || MAIN_BRANCH=main
+fi
+
+IS_REVIEWER=0
+case "$AGENT_TYPE" in *cold-review*) IS_REVIEWER=1 ;; esac
+
+IS_READ=0
+case "$EVENT" in beforeReadFile) IS_READ=1 ;; esac
+case "$TOOL" in Read|read_file|Grep|Glob|LS|NotebookRead) IS_READ=1 ;; esac
+
+# Codex's apply_patch carries the patch in tool_input.command.
+case "$TOOL" in
+  apply_patch)
+    PATHS=$(printf '%s\n' "$CMD" | sed -nE 's/^\*\*\* (Add|Update|Delete) File: (.*)$/\2/p; s/^\*\*\* Move to: (.*)$/\1/p')
+    CMD=""
+    ;;
+esac
+
+# The run's state: the marker, its folder and the run folder. Removing any of
+# them, or a folder above them, turns the harness off.
+COMMON=$(al_common_dir "$CWD")
+STATE_PATHS="$COMMON/loop/active
+$COMMON/loop
+$AL_RUN_DIR"
+
+# --- patterns -------------------------------------------------------------
+
+ENV_ALLOWED='\.env\.(example|sample|template|dist|defaults)'
+CRED_RE='(^|[^[:alnum:]_.])\.env(rc)?([.][[:alnum:]_-]+)?$|(^|/)\.env(rc)?([.][[:alnum:]_-]+)?/|(^|[/~])\.ssh(/|$)|(^|/)id_(rsa|dsa|ecdsa|ed25519)|\.aws/credentials|(^|/)\.npmrc$|(^|/)\.pypirc$|(^|/)\.netrc$|(^|/)\.git-credentials$|\.docker/config\.json|\.kube/config|\.config/gcloud|\.config/gh/hosts\.yml'
+# Key files: only for words that don't start with a dot, so jq paths such as
+# .data.key don't match.
+KEYFILE_RE='^[^.].*[[:alnum:]_-]\.(pem|p12|pfx|key)$'
+PROTECTED_RE='\.github/workflows/|\.gitlab-ci\.yml|\.circleci/|\.buildkite/|\.claude/settings[^/]*\.json|\.codex/|\.cursor/hooks\.json|(^|/)loop/active$|(^|/)loop/.*GOAL\.md$'
+
+# is_credential_path <word>
+is_credential_path() {
+  local w
+  w=$(printf '%s' "$1" | sed -E "s/$ENV_ALLOWED//g")
+  printf '%s' "$w" | grep -Eq -- "$CRED_RE" && return 0
+  printf '%s' "$1" | grep -Eq -- "$KEYFILE_RE"
+}
+
+is_protected_path() {
+  local p=$1
+  printf '%s' "$p" | grep -Eq -- "$PROTECTED_RE" && return 0
+  case "$p" in "$AL_RUN_DIR/GOAL.md") return 0 ;; esac
+  return 1
+}
+
+# A new run's GOAL.md may be created while another run is active. Existing
+# ones are locked.
+is_new_goal_file() {
+  case "$1" in */GOAL.md) ;; *) return 1 ;; esac
+  [ "$1" != "$AL_RUN_DIR/GOAL.md" ] && [ ! -e "$1" ]
+}
+
+# reviewer_may_write <abs-path>: /dev/null, or a temp folder outside the repo.
+reviewer_may_write() {
+  local p=$1 top root in_tmp=0
+  [ "$p" = /dev/null ] && return 0
+  case "$p" in /tmp/*|/private/tmp/*|/var/folders/*) in_tmp=1 ;; esac
+  if [ -n "${TMPDIR:-}" ]; then
+    case "$p" in "${TMPDIR%/}"/*) in_tmp=1 ;; esac
+  fi
+  [ "$in_tmp" = 1 ] || return 1
+  top=$(git -C "$SEG_DIR" rev-parse --show-toplevel 2>/dev/null) || top=""
+  for root in "$top" "${COMMON:-}"; do
+    [ -n "$root" ] || continue
+    case "$p" in "$root"|"$root"/*) return 1 ;; esac
+  done
+  return 0
+}
+
+# al_abs <path> <base-dir>: an absolute path with . and .. folded, without
+# touching the disk. Prints UNKNOWN for a path the shell would expand.
+al_abs() {
+  local p=$1 base=$2
+  case "$p" in
+    *'$'*|*'`'*) printf 'UNKNOWN'; return ;;
+    '~') p=$HOME ;;
+    \~/*) p="$HOME/${p#\~/}" ;;
+  esac
+  case "$p" in
+    /*) ;;
+    *) [ "$base" = UNKNOWN ] && { printf 'UNKNOWN'; return; }; p="$base/$p" ;;
+  esac
+  printf '%s\n' "$p" | awk -F/ '{
+    n = 0
+    for (i = 1; i <= NF; i++) {
+      if ($i == "" || $i == ".") continue
+      if ($i == "..") { if (n > 0) n--; continue }
+      parts[++n] = $i
+    }
+    out = ""
+    for (i = 1; i <= n; i++) out = out "/" parts[i]
+    print (out == "" ? "/" : out)
+  }'
+}
+
+# physical <abs-path>: the path with symlinks resolved, where it exists.
+physical() {
+  if [ -d "$1" ]; then
+    (cd -P "$1" 2>/dev/null && pwd)
+  elif [ -d "$(dirname "$1")" ]; then
+    printf '%s/%s' "$(cd -P "$(dirname "$1")" 2>/dev/null && pwd)" "$(basename "$1")"
+  else
+    printf '%s' "$1"
+  fi
+}
+
+# touches_run_state <abs-path>: true when the path is the run's state or a
+# folder above it.
+touches_run_state() {
+  local p=$1 pp s sp
+  [ "$p" = UNKNOWN ] && return 1
+  pp=$(physical "$p")
+  while IFS= read -r s; do
+    [ -n "$s" ] || continue
+    sp=$(physical "$s")
+    case "$s/" in "$p"/*|"$pp"/*) return 0 ;; esac
+    case "$sp/" in "$p"/*|"$pp"/*) return 0 ;; esac
+  done <<STATE_EOF
+$STATE_PATHS
+STATE_EOF
+  return 1
+}
+
+# --- file tools ---------------------------------------------------------------
+
+if [ -n "$PATHS" ]; then
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if is_credential_path "$p"; then
+      al_add_reason "$p looks like a credential file. The loop doesn't read or write those."
+    fi
+    if [ "$IS_READ" = 0 ]; then
+      if is_protected_path "$p" && ! is_new_goal_file "$p"; then
+        al_add_reason "$p is CI configuration, agent hook settings or the run's own settings. The loop doesn't change those."
+      fi
+      if [ "$IS_REVIEWER" = 1 ]; then
+        al_add_reason "The cold reviewer only comments. It doesn't edit files ($TOOL)."
+      fi
+    fi
+  done <<PATHS_EOF
+$PATHS
+PATHS_EOF
+fi
+
+# --- shell commands -------------------------------------------------------------
+
+SEP=$(printf '\036')
+
+# split_words <command>: one shell word per line, with a SEP line between
+# simple commands. Quotes are removed, chains (&& || ; | &), subshells and
+# command substitutions split commands, and > is its own word.
+split_words() {
+  printf '%s' "$1" | awk -v sep="$SEP" '
+    function flush() { if (inword) { gsub(/\n/, " ", w); print w; w = ""; inword = 0 } }
+    function brk() { flush(); print sep }
+    { text = text (NR > 1 ? "\n" : "") $0 }
+    END {
+      n = length(text); q = ""; w = ""; inword = 0
+      for (i = 1; i <= n; i++) {
+        c = substr(text, i, 1)
+        if (q == "'"'"'") { if (c == "'"'"'") q = ""; else w = w c; continue }
+        if (q == "\"") {
+          if (c == "\\" && i < n) { i++; w = w substr(text, i, 1); continue }
+          if (c == "\"") q = ""; else w = w c
+          continue
+        }
+        if (c == "\\") { if (i < n) { i++; c2 = substr(text, i, 1); if (c2 != "\n") { w = w c2; inword = 1 } }; continue }
+        if (c == "'"'"'" || c == "\"") { q = c; inword = 1; continue }
+        if (c == " " || c == "\t") { flush(); continue }
+        if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`" || c == "{" || c == "}") { brk(); continue }
+        if (c == "$" && substr(text, i + 1, 1) == "(") { brk(); i++; continue }
+        if (c == ">" || c == "<") {
+          flush(); print c
+          while (substr(text, i + 1, 1) == ">" || substr(text, i + 1, 1) == "&") i++
+          continue
+        }
+        w = w c; inword = 1
+      }
+      flush(); print sep
+    }'
+}
+
+current_branch() {
+  [ "$1" = UNKNOWN ] && return 0
+  git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null
+}
+
+MERGE_PRS=""
+
+# check_push <dir> <words after "push">...
+check_push() {
+  local dir=$1 tok force=0 lease=0 delete=0 all=0 skip=0 n=0
+  local refspecs="" target src dst spec in_prefix cur
+  shift
+  for tok in "$@"; do
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    case "$tok" in
+      --force-with-lease|--force-with-lease=*|--force-if-includes) lease=1 ;;
+      --force) force=1 ;;
+      --delete) delete=1 ;;
+      --all|--mirror|--branches|--tags) [ "$tok" = --tags ] || all=1 ;;
+      -o|--push-option|--repo|--receive-pack|--exec) skip=1 ;;
+      --*) ;;
+      -*)
+        case "$tok" in *f*) force=1 ;; esac
+        case "$tok" in *d*) delete=1 ;; esac
+        ;;
+      *)
+        n=$((n + 1))
+        [ "$n" -gt 1 ] && refspecs="$refspecs $tok"
+        ;;
+    esac
+  done
+
+  if [ "$all" = 1 ]; then
+    al_add_reason "git push --all or --mirror pushes branches the loop doesn't own."
+    return 0
+  fi
+  cur=$(current_branch "$dir")
+  if [ -z "$refspecs" ]; then
+    if [ -z "$cur" ] || [ "$cur" = HEAD ]; then
+      al_add_reason "Can't tell which branch this push targets (no branch named, and the folder it runs in isn't known). Name the branch: git push origin $BRANCH_PREFIX<goal>/<task>."
+      return 0
+    fi
+    refspecs=$cur
+  fi
+
+  for spec in $refspecs; do
+    case "$spec" in +*) force=1; spec=${spec#+} ;; esac
+    case "$spec" in
+      *:*) src=${spec%%:*}; dst=${spec#*:} ;;
+      *) src=$spec; dst=$spec ;;
+    esac
+    [ -n "$src" ] || delete=1
+    if [ "$dst" = HEAD ] || [ "$dst" = @ ]; then
+      if [ -z "$cur" ] || [ "$cur" = HEAD ]; then
+        al_add_reason "Can't tell which branch HEAD is in the folder this push runs in. Name the branch."
+        continue
+      fi
+      dst=$cur
+    fi
+    target=${dst#refs/heads/}
+    if [ "$target" = "$MAIN_BRANCH" ] || [ "$target" = main ] || [ "$target" = master ]; then
+      al_add_reason "Pushing to $target. Only merges reach the main branch, through the merge gate."
+      continue
+    fi
+    case "$target" in
+      "$BRANCH_PREFIX"*) in_prefix=1 ;;
+      *) in_prefix=0 ;;
+    esac
+    if [ "$force" = 1 ]; then
+      al_add_reason "Force-push to $target. Use --force-with-lease, and only on the task's own $BRANCH_PREFIX branch."
+    elif [ "$lease" = 1 ] && [ "$in_prefix" = 0 ]; then
+      al_add_reason "Force-push to $target, which isn't a $BRANCH_PREFIX branch."
+    elif [ "$delete" = 1 ] && [ "$in_prefix" = 0 ]; then
+      al_add_reason "Deleting $target, which isn't a $BRANCH_PREFIX branch."
+    fi
+  done
+}
+
+# check_worktree_remove <dir> <words after "remove">...
+check_worktree_remove() {
+  local dir=$1 tok path=""
+  shift
+  for tok in "$@"; do
+    case "$tok" in -*) ;; *) path=$tok; break ;; esac
+  done
+  case "$(basename "${path:-.}")" in
+    "$WORKTREE_PREFIX"*) ;;
+    *) al_add_reason "Removing worktree ${path:-?}, which the loop didn't create (its folder lacks the $WORKTREE_PREFIX prefix)." ;;
+  esac
+}
+
+# check_gh <words after "gh">...
+check_gh() {
+  local all=" $* " tok pr="" repo="" seen=0 skip=0
+  if [ "${1:-}" = pr ] && [ "${2:-}" = merge ]; then
+    shift 2
+    for tok in "$@"; do
+      if [ "$skip" = 1 ]; then repo=$tok; skip=0; continue; fi
+      case "$tok" in
+        -R|--repo) skip=1 ;;
+        --repo=*) repo=${tok#--repo=} ;;
+        -*) ;;
+        *) [ "$seen" = 0 ] && { pr=$tok; seen=1; } ;;
+      esac
+    done
+    MERGE_PRS="$MERGE_PRS ${pr:-CURRENT}@${repo:--}"
+    return 0
+  fi
+  if [ "${1:-}" = api ]; then
+    pr=$(printf '%s' "$all" | sed -nE 's#.*repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/(merge|ccr/auto_merge).*#\2@\1#p' | head -n 1)
+    [ -n "$pr" ] && MERGE_PRS="$MERGE_PRS $pr"
+    if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
+      al_add_reason "A merge through the GraphQL API, which the merge gate can't check. Merge with gh pr merge <number>."
+    fi
+    if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq 'event[=:"[:space:]]+"?(APPROVE|REQUEST_CHANGES)|/reviews/[0-9]+/events|resolveReviewThread|/resolve([[:space:]]|$)|dismissals'; then
+      al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads."
+    fi
+  fi
+  if [ "$IS_REVIEWER" = 1 ] && [ "${1:-}" = pr ]; then
+    case "${2:-}" in
+      merge|close|ready|edit|reopen) al_add_reason "The cold reviewer only comments (gh pr ${2})." ;;
+      review)
+        case "$all" in *" --approve "*|*" -a "*|*" --request-changes "*|*" -r "*)
+          al_add_reason "The cold reviewer only comments: no approvals or requested changes." ;;
+        esac
+        ;;
+    esac
+  fi
+}
+
+# check_segment <depth> <word>...: the rules for one simple command. Reads and
+# updates SEG_DIR, the folder the command runs in.
+check_segment() {
+  local depth=$1 cmd i n w prev="" redirect=0 writes=0 git_dir sub
+  shift
+  # Drop leading assignments and wrappers.
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      *=*) case "$1" in -*) break ;; esac; shift ;;
+      sudo|command|exec|env|nohup|time|nice|xargs) shift ;;
+      *) break ;;
+    esac
+  done
+  [ $# -gt 0 ] || return 0
+  cmd=$(basename "$1")
+
+  # Words: credentials anywhere, protected paths and run state on writes.
+  for w in "$@"; do
+    [ "$w" = ">" ] && redirect=1
+  done
+  case "$cmd" in
+    rm|rmdir|unlink|mv|cp|ln|tee|truncate|chmod|chown|install|dd|touch|patch|shred) writes=1 ;;
+    sed|perl) case " $* " in *" -i"*) writes=1 ;; esac ;;
+  esac
+  [ "$redirect" = 1 ] && writes=1
+  for w in "$@"; do
+    case "$prev" in
+      -m|--message|-b|--body|--title|--notes) prev=$w; continue ;;
+    esac
+    prev=$w
+    case "$w" in *" "*|*"	"*) continue ;; esac
+    if is_credential_path "$w"; then
+      al_add_reason "This command touches $w, which looks like a credential file. The loop doesn't read or write those."
+    fi
+    if [ "$writes" = 1 ] && [ "$w" != "$1" ]; then
+      if is_protected_path "$w"; then
+        al_add_reason "This command looks like it changes $w: CI configuration, agent hook settings or the run's own settings."
+      fi
+      case "$cmd" in
+        rm|rmdir|unlink|mv|shred)
+          # For a glob, check the folder it starts in.
+          case "$w" in
+            *[*?[]*) w=${w%%[*?[]*}; w=${w%/}; [ -n "$w" ] || w=. ;;
+          esac
+          if touches_run_state "$(al_abs "$w" "$SEG_DIR")"; then
+            al_add_reason "This command removes or moves $w, which holds the loop run's state. Only the human ends a run."
+          fi
+          ;;
+      esac
+    fi
+  done
+
+  # The cold reviewer writes nothing outside temp folders.
+  if [ "$IS_REVIEWER" = 1 ]; then
+    prev=""
+    for w in "$@"; do
+      if [ "$prev" = ">" ] && ! reviewer_may_write "$(al_abs "$w" "$SEG_DIR")"; then
+        al_add_reason "The cold reviewer only comments. It doesn't write $w."
+      fi
+      prev=$w
+    done
+    case "$cmd" in
+      tee|truncate|patch|sed|perl)
+        [ "$writes" = 1 ] && [ "$redirect" = 0 ] && al_add_reason "The cold reviewer only comments. It doesn't edit files ($cmd)."
+        ;;
+    esac
+  fi
+
+  # Only the cold reviewer posts a verdict.
+  if [ -n "$AGENT_TYPE" ] && [ "$IS_REVIEWER" = 0 ]; then
+    case " $* " in *loop-review:*)
+      al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+    esac
+  fi
+
+  case "$cmd" in
+    cd)
+      if [ -n "${2:-}" ]; then SEG_DIR=$(al_abs "$2" "$SEG_DIR"); else SEG_DIR=$HOME; fi
+      ;;
+    pushd)
+      [ -n "${2:-}" ] && SEG_DIR=$(al_abs "$2" "$SEG_DIR")
+      ;;
+    sh|bash|zsh|dash|ksh)
+      n=$#
+      i=2
+      while [ "$i" -le "$n" ]; do
+        w=${!i}
+        case "$w" in
+          -c|-[a-z]*c)
+            i=$((i + 1))
+            if [ "$i" -le "$n" ]; then
+              sub=${!i}
+              check_command "$sub" $((depth + 1))
+            fi
+            break
+            ;;
+        esac
+        i=$((i + 1))
+      done
+      ;;
+    eval)
+      shift
+      check_command "$*" $((depth + 1))
+      ;;
+    git)
+      shift
+      git_dir=$SEG_DIR
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          -C) git_dir=$(al_abs "${2:-}" "$git_dir"); shift 2 ;;
+          -c|--git-dir|--work-tree|--namespace) shift 2 ;;
+          -*) shift ;;
+          *) break ;;
+        esac
+      done
+      case "${1:-}" in
+        push)
+          if [ "$IS_REVIEWER" = 1 ]; then al_add_reason "The cold reviewer only comments: no git push."; fi
+          shift; check_push "$git_dir" "$@" ;;
+        worktree)
+          if [ "${2:-}" = remove ]; then shift 2; check_worktree_remove "$git_dir" "$@"; fi
+          ;;
+        clean)
+          if [ "$IS_REVIEWER" = 1 ]; then al_add_reason "The cold reviewer only comments (git clean)."; fi
+          ;;
+        commit|merge|rebase|reset|am|cherry-pick|revert|apply|stash|rm|mv|restore)
+          if [ "$IS_REVIEWER" = 1 ]; then al_add_reason "The cold reviewer only comments: no git $1."; fi
+          ;;
+      esac
+      ;;
+    gh)
+      shift
+      check_gh "$@"
+      ;;
+  esac
+}
+
+# check_command <text> <depth>
+check_command() {
+  local text=$1 depth=$2 w
+  local words=()
+  if [ "$depth" -gt 3 ]; then
+    al_add_reason "Commands nested this deep can't be checked."
+    return 0
+  fi
+  while IFS= read -r w; do
+    if [ "$w" = "$SEP" ]; then
+      if [ ${#words[@]} -gt 0 ]; then
+        check_segment "$depth" "${words[@]}"
+      fi
+      words=()
+    else
+      words+=("$w")
+    fi
+  done <<WORDS_EOF
+$(split_words "$text")
+WORDS_EOF
+}
+
+if [ -n "$CMD" ]; then
+  SEG_DIR=$CWD
+  check_command "$CMD" 0
+
+  # Deny patterns from GOAL.md run on the whole command text. A pattern that
+  # won't parse blocks, so a typo can't switch a stop off.
+  while IFS= read -r pat; do
+    [ -n "$pat" ] || continue
+    printf '%s' "$CMD" | grep -Eq -- "$pat" 2>/dev/null
+    case $? in
+      0) al_add_reason "The run's GOAL.md lists this as ask-first (deny: $pat)." ;;
+      1) ;;
+      *) al_add_reason "The deny pattern \"$pat\" in GOAL.md won't parse as an extended regex, so nothing can run until the human fixes it." ;;
+    esac
+  done <<DENY_EOF
+$(al_settings deny)
+DENY_EOF
+fi
+
+# --- MCP tools -------------------------------------------------------------------
+
+# Claude Code and Codex name them mcp__<server>__<tool>. Cursor's preToolUse
+# names them MCP:<tool>, and its beforeMCPExecution gives the bare tool name.
+MCP_TOOL=""
+case "$TOOL" in
+  mcp__*|MCP:*) MCP_TOOL=$TOOL ;;
+  *) [ "$EVENT" = beforeMCPExecution ] && MCP_TOOL=$TOOL ;;
+esac
+
+if [ -n "$MCP_TOOL" ]; then
+  case "$MCP_TOOL" in
+    *merge_pull_request*|*merge_pr*|*mergePullRequest*)
+      pr=$(printf '%s' "$MCP_INPUT" | jq -r '.pullNumber // .pull_number // .pr_number // .number // empty' 2>/dev/null)
+      repo=$(printf '%s' "$MCP_INPUT" | jq -r 'if .owner and .repo then "\(.owner)/\(.repo)" else empty end' 2>/dev/null)
+      MERGE_PRS="$MERGE_PRS ${pr:-UNKNOWN}@${repo:--}"
+      ;;
+    *enable_auto_merge*|*auto_merge*)
+      al_add_reason "Auto-merge skips the merge gate. Merge with gh pr merge <number> once the gate passes."
+      ;;
+  esac
+  if [ "$IS_REVIEWER" = 1 ]; then
+    case "$MCP_TOOL" in
+      *merge*|*approve*|*resolve*|*push*|*create_or_update_file*|*delete_file*|*update_pull_request*)
+        al_add_reason "The cold reviewer only comments ($MCP_TOOL)." ;;
+    esac
+    case "$MCP_INPUT" in *'"APPROVE"'*|*'"REQUEST_CHANGES"'*)
+      al_add_reason "The cold reviewer only comments: no approvals or requested changes." ;;
+    esac
+  elif [ -n "$AGENT_TYPE" ]; then
+    case "$MCP_INPUT" in *loop-review:*)
+      al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+    esac
+  fi
+fi
+
+# --- the merge gate ----------------------------------------------------------------
+
+for item in $MERGE_PRS; do
+  pr=${item%@*}
+  repo=${item#*@}
+  [ "$repo" = - ] && repo=""
+  if [ "$pr" = UNKNOWN ]; then
+    al_add_reason "A merge whose PR number the harness can't read. Merge with gh pr merge <number>."
+    continue
+  fi
+  if ! out=$("$HARNESS_DIR/merge-gate.sh" "$pr" "$CWD" "$repo" 2>&1); then
+    al_add_reason "Merge gate failed for PR $pr:
+$out"
+  fi
+done
+
+al_finish

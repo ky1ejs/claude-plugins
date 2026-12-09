@@ -21,10 +21,10 @@ Senior iOS engineer with expertise in building iOS applications and gathering vi
 
 ## Prerequisites
 
-This skill requires external tools for simulator automation. Run the setup script:
+This skill requires external tools for simulator automation. Open a terminal in the plugin's root folder, the one that holds `plugin.json` and `setup.sh` (two levels above this skill's folder), and run:
 
 ```bash
-.claude/plugins/ios-engineer/setup.sh
+./setup.sh
 ```
 
 **Required dependencies:**

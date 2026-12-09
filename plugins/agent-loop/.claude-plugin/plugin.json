@@ -1,0 +1,25 @@
+{
+  "name": "agent-loop",
+  "displayName": "Agent Loop",
+  "version": "0.1.0",
+  "description": "Runs a long goal as a loop of tracked tasks worked to merged PRs: intake that asks only for the gaps, tasks in the team's tracker, author subagents, a cold adversarial review on every PR, and a harness that enforces the hard stops and the merge gate",
+  "author": {
+    "name": "Kyle Satti",
+    "url": "https://github.com/ky1ejs"
+  },
+  "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/agent-loop",
+  "repository": "https://github.com/ky1ejs/claude-plugins",
+  "license": "MIT",
+  "keywords": [
+    "agent-loop",
+    "orchestration",
+    "subagents",
+    "code-review",
+    "merge-gate",
+    "hooks"
+  ],
+  "agents": [
+    "./claude/agents/cold-reviewer.md"
+  ],
+  "commands": "./claude/commands/"
+}
