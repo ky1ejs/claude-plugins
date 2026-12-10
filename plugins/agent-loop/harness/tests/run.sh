@@ -173,7 +173,7 @@ hook 0 "thread reply that quotes a contents path" "$(bash_in 'gh api repos/o/r/p
 hook 2 "API file write with --input" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png --input body.json' "$REPO" author)"
 hook 0 "API file write with the content from a file" "$(bash_in 'gh api -X PUT repos/o/r/contents/abc-12/a.png -f message=x -F content=@a.b64 -f branch=loop-media' "$REPO" author)"
 hook 2 "GraphQL commit on a branch" "$(bash_in 'gh api graphql -f query="mutation { createCommitOnBranch(input: {}) { commit { oid } } }"' "$REPO" author)"
-printf '%s' '{"event": "COMMENT", "body": "Mentions mergeBranch in passing."}' > "$REPO/review-ok.json"
+printf '%s' '{"event": "COMMENT", "body": "Mentions mergeBranch, dismissals and event=APPROVE in passing."}' > "$REPO/review-ok.json"
 printf '%s' '{"event": "APPROVE", "body": "x"}' > "$REPO/review-approve.json"
 hook 0 "reviewer posts a comment review with --input" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input review-ok.json' "$REPO" cold-reviewer)"
 hook 2 "reviewer approves with --input" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input review-approve.json' "$REPO" cold-reviewer)"
@@ -193,6 +193,14 @@ hook 2 "API ruleset change" "$(bash_in 'gh api -X PUT repos/o/r/rulesets/5 --inp
 hook 2 "API default branch change" "$(bash_in 'gh api -X PATCH repos/o/r -f default_branch=loop/x' "$REPO" author)"
 hook 2 "gh repo edit" "$(bash_in 'gh repo edit --default-branch loop/x' "$REPO" author)"
 hook 0 "API read of the repo" "$(bash_in 'gh api repos/o/r --jq .default_branch' "$REPO" author)"
+hook 2 "GraphQL branch protection removal" "$(bash_in 'gh api graphql -f query="mutation { deleteBranchProtectionRule(input: {branchProtectionRuleId: \"x\"}) { clientMutationId } }"' "$REPO" author)"
+hook 2 "GraphQL ruleset change" "$(bash_in 'gh api graphql -f query="mutation { updateRepositoryRuleset(input: {}) { ruleset { id } } }"' "$REPO" author)"
+hook 0 "thread reply that mentions mergePullRequest" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -f body="mergePullRequest is refused by the hook"' "$REPO" author)"
+hook 0 "reviewer reply that quotes event=APPROVE and dismissals" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -f body="no event=APPROVE here, nor dismissals"' "$REPO" cold-reviewer)"
+hook 0 "reviewer -F body that quotes content=@file" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -F body="use -F content=@clip.b64 here"' "$REPO" cold-reviewer)"
+hook 2 "reviewer approves with -f event" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews -f event=APPROVE -f body=ok' "$REPO" cold-reviewer)"
+hook 2 "reviewer resolves a thread through the API" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/ccr/comments/9/resolve' "$REPO" cold-reviewer)"
+hook 2 "reviewer approves through GraphQL" "$(bash_in 'gh api graphql -f query="mutation { addPullRequestReview(input: {pullRequestId: \"x\", event: APPROVE}) { clientMutationId } }"' "$REPO" cold-reviewer)"
 
 # --- other tools' input shapes -------------------------------------------------------------------
 

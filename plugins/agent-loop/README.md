@@ -167,7 +167,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 6. Failure and review-cycle limits
 
-**Rule.** A task stops and asks the human after 3 failed tries (each with a different approach) or 3 review cycles with blocking findings still open (limits from `GOAL.md`).
+**Rule.** A task stops and asks the human after 3 failed tries or 3 review cycles with blocking findings still open (limits from `GOAL.md`). A failed try is an author approach that failed, an author that died without pushing, or a reviewer that posted no countable review, each recorded in a task comment.
 
 **Script.** `harness/subagent-gate.sh` (planned, not built yet) reads the task's `loop-state` (`tries`, `review_cycle`) from the tracker and the latest verdict from `review-verdict.sh`, and refuses to start another author or reviewer on a task at a limit as LOOP.md's "Limits" defines it: `tries` at the failure limit, or `review_cycle` at its limit with blocking findings on the latest review. An author still answering non-blocking findings is let through. The author owns its task's status and stage, but only the parent writes these two counts, so an author can't reset its own limit. A hook can't tell which agent wrote a tracker field, so that split rests on the brief.
 

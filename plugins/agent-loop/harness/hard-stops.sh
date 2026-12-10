@@ -359,7 +359,7 @@ check_gh() {
     # inside field values. Values gh reads from a file (--input, -F x=@file)
     # can't be checked here, so the writes that need them are refused, and the
     # reviewer's files are read for the checks below.
-    local endpoint="" method="" fields=0 input=0 branch="" branch_file=0 query_file=0 files="" filetext="" next="skip" writes=0 val ftype
+    local endpoint="" method="" fields=0 input=0 branch="" branch_file=0 query_file=0 files="" events="" next="skip" writes=0 val ftype
     for tok in "$@"; do
       if [ -n "$next" ]; then
         case "$next" in
@@ -391,13 +391,17 @@ ${tok#--input=}"; continue ;;
         esac
       fi
       # gh reads a file only for -F values that start with @.
-      if [ "$ftype" = F ] && [ "${val#*=}" != "$val" ] && [ "${val#*=}" != "${val#*=@}" ]; then
-        files="$files
+      case "$ftype:${val#*=}" in
+        F:@*)
+          files="$files
 ${val#*=@}"
-        case "$val" in branch=*) branch_file=1 ;; query=*) query_file=1 ;; esac
-      else
-        case "$val" in branch=*) branch=${val#branch=} ;; esac
-      fi
+          case "$val" in branch=*) branch_file=1 ;; query=*) query_file=1 ;; esac ;;
+        *)
+          case "$val" in
+            branch=*) branch=${val#branch=} ;;
+            event=*) events="$events ${val#event=}" ;;
+          esac ;;
+      esac
     done
     endpoint=${endpoint#/}
     branch=${branch#refs/heads/}
@@ -429,8 +433,19 @@ ${val#*=@}"
     if [ "$endpoint" = graphql ]; then
       if [ "$input" = 1 ] || [ "$query_file" = 1 ]; then
         al_add_reason "A GraphQL call whose query comes from a file, which the hook can't read. Send it with -f query='...'."
-      elif printf '%s' "$all" | grep -Eq 'createCommitOnBranch|deleteRef|updateRefs?[^a-zA-Z]|createRef|mergeBranch'; then
-        al_add_reason "A branch change through the GraphQL API, which the push rules can't check. Use git push."
+      else
+        if printf '%s' "$all" | grep -Eq 'createCommitOnBranch|deleteRef|updateRefs?[^a-zA-Z]|createRef|mergeBranch'; then
+          al_add_reason "A branch change through the GraphQL API, which the push rules can't check. Use git push."
+        fi
+        if printf '%s' "$all" | grep -Eq '(create|update|delete)BranchProtectionRule|(create|update|delete)RepositoryRuleset|updateRepository[^a-zA-Z]'; then
+          al_add_reason "A change to branch protection, rulesets or the repo's own settings through the GraphQL API. The loop doesn't change those."
+        fi
+        if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
+          al_add_reason "A merge through the GraphQL API, which the merge gate can't check. Merge with gh pr merge <number>."
+        fi
+        if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq 'resolveReviewThread|dismissPullRequestReview|event:[[:space:]]*(APPROVE|REQUEST_CHANGES)'; then
+          al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads."
+        fi
       fi
     fi
     if [ "$IS_REVIEWER" = 1 ] && [ -n "$files" ]; then
@@ -445,7 +460,8 @@ ${val#*=@}"
              f="$CWD/$f" ;;
         esac
         if [ -f "$f" ] && [ -r "$f" ]; then
-          filetext="$filetext $(head -c 1048576 "$f" | tr '\n' ' ')"
+          # A review's JSON names its event; a file that isn't JSON has none.
+          events="$events $(jq -r '.event? // empty' "$f" 2>/dev/null | head -n 1)"
         else
           al_add_reason "The review's file $f can't be read from $CWD, so the hook can't check it. Give its absolute path."
         fi
@@ -453,11 +469,17 @@ ${val#*=@}"
 $files
 EOF2
     fi
-    if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
-      al_add_reason "A merge through the GraphQL API, which the merge gate can't check. Merge with gh pr merge <number>."
-    fi
-    if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all $filetext" | grep -Eq 'event[=:"[:space:]]+"?(APPROVE|REQUEST_CHANGES)|/reviews/[0-9]+/events|resolveReviewThread|/resolve([[:space:]]|$)|dismissals'; then
-      al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads."
+    # The reviewer's REST limits come from the endpoint and the event field,
+    # never from text in a comment body.
+    if [ "$IS_REVIEWER" = 1 ]; then
+      case "$endpoint" in
+        */reviews/*/events*|*/dismissals*|*/resolve|*/resolve\?*)
+          al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads." ;;
+      esac
+      case " $(printf '%s' "$events" | tr '[:lower:]' '[:upper:]') " in
+        *" APPROVE "*|*" REQUEST_CHANGES "*)
+          al_add_reason "The cold reviewer only comments: post reviews with event COMMENT." ;;
+      esac
     fi
   fi
   if [ "$IS_REVIEWER" = 1 ] && [ "${1:-}" = pr ]; then
