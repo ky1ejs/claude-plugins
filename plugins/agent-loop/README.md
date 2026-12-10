@@ -77,7 +77,7 @@ Hooks only bind the agents that load them. The repo host binds everyone, so set 
 | # | Rule | Built here |
 |---|---|---|
 | 1 | Hard stops on risky commands | `hard-stops.sh`: pushes to main, force-pushes off the loop prefix, branch deletes, credential files, CI and hook settings, the run's own settings, `- deny:` patterns from `GOAL.md` |
-| 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge` (with `-R` respected), `gh api …/pulls/N/merge` and MCP merge tools. GraphQL merge mutations and auto-merge (`gh pr merge --auto`, the REST auto-merge endpoint and MCP auto-merge tools) are refused outright. Follow-up tasks, acceptance checks and the PR's head branch matching the one recorded on the task stay with the agent |
+| 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge` (with `-R` respected), `gh api …/pulls/N/merge` and MCP merge tools. GraphQL merge mutations and auto-merge (`gh pr merge --auto`, the REST auto-merge endpoint and MCP auto-merge tools) are refused outright. The gate reads the PR through GraphQL, so where GraphQL is refused it refuses every merge. Follow-up tasks, acceptance checks and the PR's head branch matching the one recorded on the task stay with the agent |
 | 3 | Parsed review verdict | `review-verdict.sh`, and the CI template for the repo host |
 | 9 | Ask before a merge that deploys | in `merge-gate.sh` |
 | 10 | Reviewer is read-only | Claude Code agent without edit tools, plus the hook on any agent whose type names the cold reviewer |

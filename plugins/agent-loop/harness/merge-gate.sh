@@ -18,6 +18,9 @@
 # checks, and whether the PR's head branch is the branch the parent recorded
 # in the task's loop state. Those stay with the agent (LOOP.md step 9).
 #
+# Needs gh's GraphQL API (gh pr view and the review-threads query). Where
+# GraphQL is refused, every merge is refused, and the human merges by hand.
+#
 # Usage: merge-gate.sh <pr|CURRENT> [repo-dir] [owner/repo]. Exit 0 to allow,
 # 1 to refuse.
 # Needs: gh, signed in; jq.
