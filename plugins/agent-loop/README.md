@@ -178,9 +178,9 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 7. Parallel task limit
 
-**Rule.** At most 3 tasks in flight (from `GOAL.md`).
+**Rule.** At most 3 tasks in flight (from `GOAL.md`), plus the task that fixes a red main, which never waits for a slot.
 
-- **Claude Code:** the subagent gate from rule 6, once built, would count the goal's tasks that have an author `owner` in their loop state and deny a new author past the limit. Until then the limit rests on LOOP.md step 5.
+- **Claude Code:** the subagent gate from rule 6, once built, would count the goal's tasks that have an author `owner` in their loop state and deny a new author past the limit, except on the main-fix task. Until then the limit rests on LOOP.md step 5.
 - **Codex:** `agents.max_concurrent_threads_per_session` is a native cap, but it counts every subagent, reviewers included, so set it to cover authors plus reviewers.
 - **Cursor:** a `subagentStart` gate, as for Claude Code, also planned.
 
