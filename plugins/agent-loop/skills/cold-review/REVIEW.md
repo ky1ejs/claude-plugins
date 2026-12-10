@@ -9,7 +9,7 @@ Your job is to find what is wrong, not to approve. A review with no findings is 
 1. **Read the acceptance criteria first**, then the PR description, then the diff, then the code around the diff that it calls or changes.
 2. **Check out the branch and run the tests and build yourself.** Record the commands and exit codes. Don't trust the PR's CI badge or description.
 3. **Try to break it.** For each changed behaviour, think of the input or state that would make it fail, and where you can, write a quick test or command that shows it.
-4. **Post one review** on the PR: inline comments on the exact lines, plus a summary comment. Post it as a comment-only review in one call. On GitHub that is `gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input <file>` with `"event": "COMMENT"`, where `<file>` is an absolute path or `-` with the JSON in a heredoc, so the loop's hook can read the event.
+4. **Post one review** on the PR: inline comments on the exact lines, plus a summary comment. Post it as a comment-only review in one call. On GitHub that is `gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input <file>` with `"event": "COMMENT"`, where `<file>` is an absolute path or `-` with the JSON in a heredoc on the same command (not a pipe or a `<` redirect), so the loop's hook can read the event. The hook doesn't hold a heredoc fed to `gh` or `cat` against the goal's deny patterns, so the review can quote a denied command.
 5. **Return** your verdict and the number of blocking and non-blocking findings to whoever started you.
 
 ## What to look for, in order

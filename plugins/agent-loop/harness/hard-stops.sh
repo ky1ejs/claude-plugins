@@ -409,7 +409,9 @@ ${val#*=@}"
           esac ;;
       esac
     done
-    endpoint=${endpoint#/}
+    # Full URLs (github.com or an Enterprise host's /api/v3), a query and a
+    # trailing slash all name the same endpoint.
+    endpoint=$(printf '%s' "$endpoint" | sed -E 's#^https?://[^/]+/##; s#^api/v3/##; s#^/+##; s#[?#].*$##; s#/+$##')
     branch=${branch#refs/heads/}
     method=$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')
     case "$method" in
@@ -469,7 +471,12 @@ ${val#*=@}"
       while IFS= read -r f; do
         [ -n "$f" ] || continue
         if [ "$f" = - ]; then
-          # Standard input, usually a heredoc in this same command.
+          # Standard input. Only a heredoc in this same command can be read;
+          # a pipe or a < redirect brings in text the hook can't see.
+          case "$CMD" in
+            *"<<"*) ;;
+            *) al_add_reason "The review comes from standard input that isn't a heredoc, so the hook can't read its event. Post it from a heredoc or a file's absolute path."; continue ;;
+          esac
           events="$events $(printf '%s' "$CMD" | grep -oE '"event"[[:space:]]*:[[:space:]]*"[A-Za-z_]+"' | sed -E 's/.*"([A-Za-z_]+)"$/\1/' | tr '\n' ' ')"
           continue
         fi
@@ -678,11 +685,22 @@ if [ -n "$CMD" ]; then
   SEG_DIR=$CWD
   check_command "$CMD" 0
 
-  # Deny patterns from GOAL.md run on the whole command text. A pattern that
-  # won't parse blocks, so a typo can't switch a stop off.
+  # Deny patterns from GOAL.md run on the whole command text, except the
+  # body of a heredoc fed to gh or cat, which is data such as a review or a
+  # PR description, not a command. A heredoc fed to anything else, such as
+  # bash, is checked. A pattern that won't parse blocks, so a typo can't
+  # switch a stop off.
+  DENY_TEXT=$(printf '%s\n' "$CMD" | awk '
+    skip != "" { t = $0; sub(/^\t+/, "", t); if (t == skip) skip = ""; next }
+    {
+      print
+      if (match($0, /<<-?[[:space:]]*["\047]?[A-Za-z_][A-Za-z0-9_]*/) && $0 ~ /^[[:space:]]*(gh|cat)[[:space:]]/) {
+        d = substr($0, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*["\047]?/, "", d); skip = d
+      }
+    }')
   while IFS= read -r pat; do
     [ -n "$pat" ] || continue
-    printf '%s' "$CMD" | grep -Eq -- "$pat" 2>/dev/null
+    printf '%s' "$DENY_TEXT" | grep -Eq -- "$pat" 2>/dev/null
     case $? in
       0) al_add_reason "The run's GOAL.md lists this as ask-first (deny: $pat)." ;;
       1) ;;
