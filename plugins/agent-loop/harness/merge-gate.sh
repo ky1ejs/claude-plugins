@@ -108,13 +108,14 @@ main_fix=$(printf '%s' "$info" | jq -r '[(.labels // [])[].name] | index("main-f
 passed_on_pr=$(printf '%s' "$checks" | awk -F'\t' '$2 == "SUCCESS" { print $1 }')
 # One name per line: matrix jobs like "test (ubuntu-latest, 20)" hold commas.
 main_bad=""
-if runs=$(api "repos/$repo/commits/$base/check-runs?per_page=100" --jq '
+# Both lists page, so a failure past the first page still counts.
+if runs=$(api --paginate "repos/$repo/commits/$base/check-runs?per_page=100" --jq '
     .check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name' 2>/dev/null); then
   main_bad=$runs
 else
   fail "Couldn't read $base's checks."
 fi
-if statuses=$(api "repos/$repo/commits/$base/status" --jq '.statuses[] | select(.state == "failure" or .state == "error") | .context' 2>/dev/null); then
+if statuses=$(api --paginate "repos/$repo/commits/$base/status?per_page=100" --jq '.statuses[] | select(.state == "failure" or .state == "error") | .context' 2>/dev/null); then
   main_bad=$(printf '%s\n%s\n' "$main_bad" "$statuses" | awk 'NF')
 else
   fail "Couldn't read $base's commit statuses."

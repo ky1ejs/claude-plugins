@@ -222,7 +222,8 @@ mkdir -p "$FAKE/bin"
 cat > "$FAKE/bin/gh" <<'GH'
 #!/usr/bin/env bash
 # Answers from files in $FAKE_GH: pr.json, reviews.json (REST reviews), behind, main-runs.json,
-# main-status (failing status contexts on main, one per line), threads.
+# main-status (failing status contexts on main, one per line), threads. With --paginate,
+# main-runs-2.json and main-status-2 are the second pages.
 [ -z "${FAKE_GH_LOG:-}" ] || printf '%s\n' "$*" >> "$FAKE_GH_LOG"
 # changes-<sha> files hold a commit's changes against the base (head: changes-abc).
 case "$*" in
@@ -230,8 +231,15 @@ case "$*" in
   *"/reviews"*) cat "$FAKE_GH/reviews.json" ;;
   *compare*behind_by*) cat "$FAKE_GH/behind" ;;
   *compare*) all="$*"; sha=${all##*...}; sha=${sha%% *}; cat "$FAKE_GH/changes-$sha" 2>/dev/null || echo "[\"$sha\"]" ;;
-  *check-runs*) jq -r '.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name' "$FAKE_GH/main-runs.json" ;;
-  *"/status"*) cat "$FAKE_GH/main-status" ;;
+  *check-runs*)
+    pages=("$FAKE_GH/main-runs.json")
+    case "$*" in *--paginate*) [ ! -f "$FAKE_GH/main-runs-2.json" ] || pages+=("$FAKE_GH/main-runs-2.json") ;; esac
+    for page in "${pages[@]}"; do
+      jq -r '.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name' "$page"
+    done ;;
+  *"/status"*)
+    cat "$FAKE_GH/main-status"
+    case "$*" in *--paginate*) [ ! -f "$FAKE_GH/main-status-2" ] || cat "$FAKE_GH/main-status-2" ;; esac ;;
   *graphql*) cat "$FAKE_GH/threads" ;;
   *) echo "fake gh: unhandled: $*" >&2; exit 1 ;;
 esac
@@ -254,6 +262,7 @@ J
   echo 0 > "$FAKE/behind"
   echo '{"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}' > "$FAKE/main-runs.json"
   : > "$FAKE/main-status"
+  rm -f "$FAKE/main-runs-2.json" "$FAKE/main-status-2"
   echo 0 > "$FAKE/threads"
 }
 
@@ -277,6 +286,8 @@ good_state; echo '{"check_runs":[{"name":"build","status":"completed","conclusio
 good_state; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main red, main-fix PR passes main's failing check"
 good_state; echo '{"check_runs":[{"name":"build","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "main red, main-fix PR didn't run main's failing check"
 good_state; echo ci/external > "$FAKE/main-status"; gate 1 "main commit status red"
+good_state; echo '{"check_runs":[{"name":"lint","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs-2.json"; gate 1 "main red on a check run past the first page"
+good_state; echo ci/external > "$FAKE/main-status-2"; gate 1 "main red on a commit status past the first page"
 good_state; echo ci/external > "$FAKE/main-status"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "main commit status red, main-fix PR never ran that status"
 good_state; echo loop-review > "$FAKE/main-status"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main commit status red, main-fix PR passed that status"
 # A matrix job's name holds a comma; it must still match the PR's check.
