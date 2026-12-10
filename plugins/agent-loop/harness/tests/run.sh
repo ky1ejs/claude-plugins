@@ -271,6 +271,9 @@ good_state
 FAKE_GH_LOG=$FAKE/log; export FAKE_GH_LOG; : > "$FAKE_GH_LOG"
 bash_in 'gh pr merge 7 -R other/repo --squash' | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" >/dev/null 2>&1
 if grep -q -- '--repo other/repo' "$FAKE_GH_LOG"; then ok; else bad "merge with -R: the gate checks that repo" "$(cat "$FAKE_GH_LOG")"; fi
+: > "$FAKE_GH_LOG"
+bash_in 'gh pr merge --match-head-commit deadbeef 7 --squash' | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" >/dev/null 2>&1
+if grep -q 'pr view 7' "$FAKE_GH_LOG" && ! grep -q deadbeef "$FAKE_GH_LOG"; then ok; else bad "merge with --match-head-commit first: the gate checks the PR, not the sha" "$(cat "$FAKE_GH_LOG")"; fi
 unset FAKE_GH_LOG
 
 # --- hook wiring: every tool the script checks is in the matcher ------------------------------------

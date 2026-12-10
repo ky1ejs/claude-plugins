@@ -333,9 +333,12 @@ check_gh() {
     shift 2
     for tok in "$@"; do
       if [ "$skip" = 1 ]; then repo=$tok; skip=0; continue; fi
+      if [ "$skip" = 2 ]; then skip=0; continue; fi
       case "$tok" in
         -R|--repo) skip=1 ;;
         --repo=*) repo=${tok#--repo=} ;;
+        # Flags that take a value, so the value isn't read as the PR.
+        --match-head-commit|-b|--body|-F|--body-file|-t|--subject|-A|--author-email) skip=2 ;;
         -*) ;;
         *) [ "$seen" = 0 ] && { pr=$tok; seen=1; } ;;
       esac
