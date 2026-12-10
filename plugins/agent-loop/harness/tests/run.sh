@@ -318,6 +318,7 @@ for c in "gh api -X POST repos/o/r/pulls/3/update-branch" "gh api -X PATCH repos
   "gh api graphql -f query='mutation { revertPullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" "gh api graphql -f query='mutation{createIssue(input: {}) { clientMutationId } }'" \
   "gh api graphql -f query=\$'mut\\x61tion { resolveReviewThread(input: {}) { clientMutationId } }'" "gh api repos/o/r/pulls/3/reviews -f event=\$'APPR\\x4fVE'" "gh pr review 9 \$'--appro\\x76e'" \
   "WT=/tmp/cr-v; git worktree add --detach \$WT HEAD" "gh api graphql -f query=\"m\${Q}utation { resolveReviewThread(input: {}) { clientMutationId } }\"" \
+  "gh api graphql -f query='mutation(\$e: PullRequestReviewEvent!) { addPullRequestReview(input: {pullRequestId: \"x\", event: \$e}) { clientMutationId } }' -f e=APPROVE" \
   "gh api -X PATCH repos/o/r/pulls/comments/77 -f body=ok" "gh api -X DELETE repos/o/r/issues/comments/77" "gh api -X PUT repos/o/r/pulls/3/reviews/9 -f body=x" \
   "git config --show-scope core.fsmonitor x" "git remote -v add evil https://x" "git remote -v set-url origin https://x" \
   "gh pr checkout 3" "gh pr update-branch 3" "gh issue close 3" "gh issue edit 3 --add-label x" "gh pr lock 3" "gh pr ready 3" "gh run rerun 1" "gh run download 1" "gh co 3" "gh repo clone o/r"; do
