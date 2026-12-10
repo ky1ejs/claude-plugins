@@ -227,7 +227,7 @@ split_words() {
           if (c == "\"") q = ""; else w = w c
           continue
         }
-        if (c == "\\") { if (i < n) { i++; c2 = substr(text, i, 1); if (c2 != "\n") { w = w c2; inword = 1 } }; continue }
+        if (c == "\\") { if (i < n) { i++; c2 = substr(text, i, 1); if (c2 != "\n") { w = w c2; inword = 1; qw = 1 } }; continue }
         # A # that starts a word starts a comment, to the line end, in the
         # pass that reads comments (see SPLIT_COMMENTS).
         # Inside backticks a comment ends at the closing backtick.
@@ -858,7 +858,9 @@ check_segment() {
           if [ "$opts" = 1 ]; then
             case "$a" in
               --) opts=0; continue ;;
-              --mode|--date|--reference|--time|--owner|--group|--suffix|--iterations|--size|--context|--strip-program) skip=1; continue ;;
+              --mode|--date|--reference|--time|--owner|--group|--suffix|--iterations|--size|--strip-program) skip=1; continue ;;
+              # --context's value is optional (--context=CTX), so the next
+              # word is a path.
               --t*)
                 local td=--target-directory
                 case "$td" in "${a%%=*}"*)
