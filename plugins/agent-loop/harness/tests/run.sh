@@ -337,6 +337,25 @@ out=$(jq -cn --arg d "$REPO" '{hook_event_name:"beforeMCPExecution", tool_name:"
 if [ "$code" = 2 ]; then ok; else bad "hook: Cursor bare merge_pull_request refused when gate fails (exit $code)" "$out"; fi
 hook 2 "GraphQL merge mutation" "$(bash_in "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'")"
 hook 2 "REST merge" "$(bash_in 'gh api -X PUT repos/o/r/pulls/7/merge')"
+fakehook() { local want=$1 desc=$2 out code; out=$(printf '%s' "$3" | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" 2>&1); code=$?; if [ "$code" = "$want" ]; then ok; else bad "$desc (exit $code, want $want)" "$out"; fi; }
+fakehook 2 "REST merge with {owner}/{repo} when the gate fails" "$(bash_in 'gh api -X PUT repos/{owner}/{repo}/pulls/7/merge')"
+fakehook 0 "REST read of whether a PR merged" "$(bash_in 'gh api repos/o/r/pulls/7/merge')"
+fakehook 0 "reply that quotes a merge path" "$(bash_in 'gh api repos/o/r/pulls/7/comments/9/replies -f body="see repos/o/r/pulls/7/merge"')"
+good_state
+fakehook 2 "gh pr merge --auto, even when the gate passes" "$(bash_in 'gh pr merge 7 --squash --auto')"
+fakehook 2 "REST auto-merge" "$(bash_in 'gh api -X PUT repos/o/r/pulls/7/ccr/auto_merge -f merge_method=squash')"
+fakehook 2 "reviewer runs gh pr merge" "$(bash_in 'gh pr merge 7 --squash' "$REPO" cold-reviewer)"
+hook 2 "API file write to main with {owner}/{repo}" "$(bash_in 'gh api -X PUT repos/{owner}/{repo}/contents/a.png -F content=@a.b64 -f branch=main' "$REPO" author)"
+hook 2 "API ref delete with {owner}/{repo}" "$(bash_in 'gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/main' "$REPO" author)"
+hook 2 "API protection delete with {owner}/{repo}" "$(bash_in 'gh api -X DELETE repos/{owner}/{repo}/branches/main/protection' "$REPO" author)"
+hook 2 "reviewer approves with {owner}/{repo}" "$(bash_in 'gh api -X POST repos/{owner}/{repo}/pulls/3/reviews -f event=APPROVE' "$REPO" cold-reviewer)"
+hook 2 "a { } group still splits commands" "$(bash_in '{ git push --force origin main; }' "$REPO" author)"
+hook 0 "reviewer posts a COMMENT review from a heredoc" "$(bash_in "gh api -X POST repos/o/r/pulls/3/reviews --input - <<'JSON'
+{\"event\": \"COMMENT\", \"body\": \"x\"}
+JSON" "$REPO" cold-reviewer)"
+hook 2 "reviewer approves from a heredoc" "$(bash_in "gh api -X POST repos/o/r/pulls/3/reviews --input - <<'JSON'
+{\"event\": \"APPROVE\", \"body\": \"x\"}
+JSON" "$REPO" cold-reviewer)"
 good_state
 FAKE_GH_LOG=$FAKE/log; export FAKE_GH_LOG; : > "$FAKE_GH_LOG"
 bash_in 'gh pr merge 7 -R other/repo --squash' | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" >/dev/null 2>&1

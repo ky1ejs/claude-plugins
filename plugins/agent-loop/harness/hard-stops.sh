@@ -222,7 +222,13 @@ split_words() {
         if (c == "\\") { if (i < n) { i++; c2 = substr(text, i, 1); if (c2 != "\n") { w = w c2; inword = 1 } }; continue }
         if (c == "'"'"'" || c == "\"") { q = c; inword = 1; continue }
         if (c == " " || c == "\t") { flush(); continue }
-        if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`" || c == "{" || c == "}") { brk(); continue }
+        # { and } group commands only as words of their own; inside a word,
+        # such as gh api repos/{owner}/{repo}, they are plain characters.
+        if ((c == "{" || c == "}") && !inword) {
+          c2 = substr(text, i + 1, 1)
+          if (i == n || c2 == " " || c2 == "\t" || c2 == "\n" || c2 == ";") { brk(); continue }
+        }
+        if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`") { brk(); continue }
         if (c == "$" && substr(text, i + 1, 1) == "(") { brk(); i++; continue }
         if (c == ">" || c == "<") {
           flush(); print c
@@ -339,19 +345,19 @@ check_gh() {
         --repo=*) repo=${tok#--repo=} ;;
         # Flags that take a value, so the value isn't read as the PR.
         --match-head-commit|-b|--body|-F|--body-file|-t|--subject|-A|--author-email) skip=2 ;;
+        --auto) al_add_reason "Auto-merge skips the merge gate. Merge with gh pr merge <number> once the gate passes." ;;
         -*) ;;
         *) [ "$seen" = 0 ] && { pr=$tok; seen=1; } ;;
       esac
     done
     MERGE_PRS="$MERGE_PRS ${pr:-CURRENT}@${repo:--}"
+    [ "$IS_REVIEWER" = 1 ] && al_add_reason "The cold reviewer only comments (gh pr merge)."
     return 0
   fi
   if [ "${1:-}" = repo ] && [ "${2:-}" = edit ]; then
     al_add_reason "A change to the repo's own settings. The loop doesn't change those."
   fi
   if [ "${1:-}" = api ]; then
-    pr=$(printf '%s' "$all" | sed -nE 's#.*repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/(merge|ccr/auto_merge).*#\2@\1#p' | head -n 1)
-    [ -n "$pr" ] && MERGE_PRS="$MERGE_PRS $pr"
     # Branch writes through the API skip the push rules above, so hold them to
     # the same lines: no ref changes at all, and file writes only to a named
     # branch that isn't main (the PR media branch, LOOP.md step 6). The
@@ -411,6 +417,16 @@ ${val#*=@}"
       "") { [ "$fields" = 1 ] || [ "$input" = 1 ]; } && writes=1 ;;
     esac
     if [ "$writes" = 1 ]; then
+      # A merge through the REST API goes through the gate; auto-merge never
+      # does, since it merges later on a head the gate didn't check.
+      case "$endpoint" in
+        repos/*/pulls/*/ccr/auto_merge*|repos/*/pulls/*/auto_merge*)
+          al_add_reason "Auto-merge skips the merge gate. Merge with gh pr merge <number> once the gate passes." ;;
+        repos/*/pulls/*/merge)
+          pr=$(printf '%s' "$endpoint" | sed -nE 's#^repos/([^/]+/[^/]+)/pulls/([0-9]+)/merge$#\2@\1#p')
+          case "$pr" in *"{"*) pr="${pr%%@*}@-" ;; esac
+          MERGE_PRS="$MERGE_PRS ${pr:-UNKNOWN@-}" ;;
+      esac
       case "$endpoint" in
         repos/*/git/refs*|repos/*/merges|repos/*/merges\?*|repos/*/merge-upstream*|repos/*/branches/*/rename*)
           al_add_reason "A branch change through the API, which the push rules and merge gate can't check. Use git push, or gh pr merge for a merge." ;;
@@ -452,6 +468,11 @@ ${val#*=@}"
       local f
       while IFS= read -r f; do
         [ -n "$f" ] || continue
+        if [ "$f" = - ]; then
+          # Standard input, usually a heredoc in this same command.
+          events="$events $(printf '%s' "$CMD" | grep -oE '"event"[[:space:]]*:[[:space:]]*"[A-Za-z_]+"' | sed -E 's/.*"([A-Za-z_]+)"$/\1/' | tr '\n' ' ')"
+          continue
+        fi
         case "$f" in
           /*) ;;
           *) case "$CMD" in
