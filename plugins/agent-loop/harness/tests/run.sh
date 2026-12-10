@@ -298,6 +298,8 @@ git -C "$REPO" worktree add -q -b feat "$WORK/feat" HEAD 2>/dev/null
 # git reads a worktree path from the -C folder, not the shell's.
 hook 2 "reviewer removes a branch worktree named from -C" "$(bash_in "git -C $REPO worktree remove --force ../feat" "$WORK/a/cr-det2" cold-reviewer)"
 hook 2 "reviewer adds a worktree in the repo named from -C" "$(bash_in "git -C $REPO worktree add --detach wt HEAD" "$WORK/a/cr-det2" cold-reviewer)"
+hook 0 "reviewer removes its worktree by full path after cd" "$(bash_in "cd $REPO && git worktree remove --force $WORK/cr-det" "$REPO" cold-reviewer)"
+hook 2 "reviewer removes a branch worktree by full path after cd" "$(bash_in "cd $REPO && git worktree remove --force $WORK/feat" "$REPO" cold-reviewer)"
 hook 0 "reviewer removes its worktree named from -C" "$(bash_in "git -C $REPO worktree remove --force ../cr-det" "$WORK/a/cr-det2" cold-reviewer)"
 for c in "git pull" "git checkout ." "git checkout -f main" "git switch -C main" "git branch -D loop/x" "git branch newname" \
   "git update-ref refs/heads/main HEAD" "git config core.hooksPath /tmp/x" "git remote set-url origin x" "git add -A" \

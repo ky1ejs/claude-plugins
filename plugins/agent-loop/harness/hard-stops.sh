@@ -528,7 +528,9 @@ check_reviewer_git() {
           fi
           if [ -z "$bad" ]; then
             real=$(al_phys "$rp")
-            det=$(git -C "$base" worktree list --porcelain 2>/dev/null |
+            # List from the run's own repo, never the -C folder or the shell's,
+            # which may be unknown after cd or a repo the reviewer wrote.
+            det=$(git --git-dir="${COMMON:-/nonexistent}" worktree list --porcelain 2>/dev/null |
               awk -v a="$rp" -v b="$real" '/^worktree /{cur=substr($0, 10)} /^detached$/ && (cur == a || cur == b) {print "d"}')
             [ "$det" = d ] || bad="worktree remove of a worktree that isn't detached"
             case "$(basename "$real")" in "$WORKTREE_PREFIX"*) bad="worktree remove of a loop worktree" ;; esac
