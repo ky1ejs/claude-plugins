@@ -111,9 +111,11 @@ Use the tracker's relationship feature to link each task to the tasks it depends
 At the start of each round:
 
 1. **Check main.** Read the latest CI result on main. If it is red, fixing main becomes the top task (see "Watching main") and nothing new starts until it is green.
-2. **Reconcile.** First read answers on question items the human has closed, and record each as a decision in this round's comment. When an answer is about a limit, act on it once: skip it if the task's `limit_lifted_by` already holds the question's ID. To keep going, reset the count that hit the limit to 0 and set `limit_lifted_by` to the question's ID in the same write, and say so in a task comment. Otherwise do what it says, such as closing the task.
+2. **Reconcile.** First read answers on question items the human has closed that don't carry the `loop-read` label, and record each as a decision in this round's comment. When an answer is about a limit, act on it once: skip the reset if the task's `limit_lifted_by` already holds the question's ID (a stop came before the label). To keep going, reset the count that hit the limit to 0 and set `limit_lifted_by` to the question's ID in the same write, and say so in a task comment. Otherwise do what it says, such as closing the task. When you have acted on an answer, add the `loop-read` label to its question item, so no later round reads it again.
 
-   Then list the goal's tasks that have an `owner` in their loop state, or that the tracker shows as in progress, in review or blocked. Their status, stage and comments are the last word of authors that may be gone, so treat them as claims. Leave alone any task with a subagent at work on it: an author or reviewer you started in this session that hasn't reported back. Read it, but write nothing to it until it reports. For every other task, read its loop state and comments, then its PR and CI on the repo host. Where the two disagree, the repo host wins: fix the tracker and say so in a task comment. Then take the task through the first of these cases that fits:
+   Then list the goal's tasks that have an `owner` in their loop state, or that the tracker shows as in progress, in review or blocked. Their status, stage and comments are the last word of authors that may be gone, so treat them as claims. Leave alone any task with a subagent at work on it: an author or reviewer you started in this session that hasn't reported back. Read it, but write nothing to it until it reports. For every other task, read its loop state and comments, then its PR and CI on the repo host. Where the two disagree, the repo host wins: fix the tracker and say so in a task comment. Resolve any thread whose finding the latest review withdrew (step 8). Then take the task through the first of these cases that fits:
+   - **PR merged:** a stop came between the merge and closing the task. Release it if it still has an owner, then finish step 9's close-out from the merge commit.
+   - **PR closed without merging:** release it, set it to blocked with a comment, and raise a question (step 6). Only the human reopens or replaces it.
    - **Waiting:** an open task or open question item is linked as blocking it. Leave it.
    - **At a limit** (see "Limits" below): set it to blocked if it isn't, release it, and raise a question if none has been raised since it reached the limit (step 6). Never start an author or reviewer on it.
    - **Blocked, with nothing open blocking it:** if an author or a limit blocked it after its last question was raised, release it and raise a question now (step 6): a stop cut that short. Otherwise whatever blocked it is done, so set it back to ready.
@@ -162,7 +164,7 @@ No review comment is dropped. Each one is either fixed in this PR or handed to a
 
 - **Fix it** in this PR. Reply on the thread with what changed and the commit, then resolve the thread.
 - **Hand it to a follow-up task.** This is for non-blocking findings only, when the fix is out of the task's scope or too large for this PR. Create the task in the tracker with the finding, its evidence and the file and lines. Link it to this task as related, never as blocking it, tag it with the goal and mark it as a follow-up. Reply on the thread with the task's ID, then resolve the thread.
-- **Dispute it** with evidence (a test, a command and its output, or the line that shows the finding is wrong). Reply on the thread and leave it unresolved. The next cold reviewer judges the dispute. If the reviewer withdraws the finding, the thread is resolved. If not, the finding stands and must be fixed or handed on.
+- **Dispute it** with evidence (a test, a command and its output, or the line that shows the finding is wrong). Reply on the thread and leave it unresolved. The next cold reviewer judges the dispute. If the reviewer withdraws the finding, you resolve the thread: the reviewer doesn't resolve threads, and the author may be gone. If not, the finding stands and must be fixed or handed on.
 
 Blocking findings are always fixed in this PR. They are never handed to a follow-up task.
 
@@ -289,7 +291,7 @@ Every author comment starts with its owner ID in brackets, such as `[abc-12/auth
 
 A task is at a limit when `tries` has reached the failure limit in `GOAL.md`, or `review_cycle` has reached the review-cycle limit and that latest review shows blocking findings. A task past its review-cycle limit with only non-blocking findings left isn't at a limit: an author still answers those. Only the human's answer to the limit's question resets a count (step 5).
 
-**Labels.** Every item gets the goal's label. Follow-ups also get `follow-up`. Question items get `needs-human`.
+**Labels.** Every item gets the goal's label. Follow-ups also get `follow-up`. Question items get `needs-human`, and `loop-read` once the parent has acted on their answer.
 
 **Loop state.** On each task, in custom fields if the tool has them, otherwise as the last line of the description, rewritten in place:
 
