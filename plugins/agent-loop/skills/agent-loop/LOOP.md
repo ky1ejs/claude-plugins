@@ -111,14 +111,15 @@ Use the tracker's relationship feature to link each task to the tasks it depends
 At the start of each round:
 
 1. **Check main.** Read the latest CI result on main. If it is red, fixing main becomes the top task (see "Watching main") and nothing new starts until it is green.
-2. **Reconcile.** List the goal's tasks that have an `owner` in their loop state, or that the tracker shows as in progress, in review or blocked. Their status, stage and comments are the last word of authors that may be gone, so treat them as claims. Leave alone any task with a subagent at work on it: an author or reviewer you started in this session that hasn't reported back. Correct nothing on it until it reports. For every other task, read its loop state and comments, then its PR and CI on the repo host. Where the two disagree, the repo host wins: fix the tracker and say so in a task comment. Then take the task through the first of these cases that fits:
-   - **Waiting on another task:** an open task is linked as blocking it. Leave it; the graph handles it.
-   - **Blocked**, or at a limit (see "Limits" below): release it if it still has an owner, set it to blocked if it isn't, and raise a question for it if no open one blocks it (step 6). Never start an author or reviewer on it. This finishes any stop that was cut short partway.
-   - **Needs an author:** no PR yet; the stage is authoring or actioning review (an author stopped partway); CI is failing; the branch needs a rebase; or the latest review has findings with no reply yet. Assign it to a fresh author as in step 4 below, at its current tier, and brief it to carry on from that stage.
-   - **Waiting on a review:** CI has finished on the head commit, every thread from the latest review has a reply, and the PR has no review on its current changes or a finding is disputed. These are all things the repo host shows, so an author that sets its stage too early can't start a reviewer. Start one (step 7). The task keeps its owner, and no author is started.
-   - **Waiting on the merge:** the merge gate passes. Merge it (step 9).
+2. **Reconcile.** First read answers on question items the human has closed, and record each as a decision in that round's comment. When an answer is about a limit, act on it: to keep going, reset the count that hit the limit to 0 and say so in a task comment; otherwise do what it says, such as closing the task.
 
-   Read answers on question items the human has closed, and record each as a decision in that round's comment. When the answer is about a limit, act on it: to keep going, reset the count that hit the limit to 0 and say so in a task comment; otherwise do what it says, such as closing the task. Set each task an answer unblocks back to ready once nothing else blocks it.
+   Then list the goal's tasks that have an `owner` in their loop state, or that the tracker shows as in progress, in review or blocked. Their status, stage and comments are the last word of authors that may be gone, so treat them as claims. Leave alone any task with a subagent at work on it: an author or reviewer you started in this session that hasn't reported back. Read it, but write nothing to it until it reports. For every other task, read its loop state and comments, then its PR and CI on the repo host. Where the two disagree, the repo host wins: fix the tracker and say so in a task comment. Then take the task through the first of these cases that fits:
+   - **Waiting:** an open task or open question item is linked as blocking it. Leave it.
+   - **At a limit** (see "Limits" below): set it to blocked if it isn't, release it, and raise a question if none has been raised since it reached the limit (step 6). Never start an author or reviewer on it.
+   - **Blocked, with nothing open blocking it:** if an author or a limit blocked it after its last question was raised, release it and raise a question now (step 6): a stop cut that short. Otherwise whatever blocked it is done, so set it back to ready.
+   - **Needs an author:** no PR yet; the stage is authoring or actioning review (an author stopped partway); CI is failing; the branch needs a rebase; or the latest review has findings with no reply yet. Assign it to a fresh author as in step 4 below, at its current tier, and brief it to carry on from that stage.
+   - **Waiting on a review:** CI has finished on the head commit, every thread from the latest review has a reply, and either the PR has no review on its current changes or a dispute was posted after the latest review. These are all things the repo host shows, so an author that sets its stage too early can't start a reviewer. Start one (step 7). The task keeps its owner, and no author is started.
+   - **Waiting on the merge:** the merge gate passes. Merge it (step 9).
 3. **Fill free slots** with ready tasks, up to the parallel limit in `GOAL.md` (default 3). Take ready follow-up tasks first, then tasks that unblock the most others.
 4. **Assign them** in the tracker before you start any subagent. For each task, assign it to the agent's tracker user named in `GOAL.md`. If the tracker has no user for the agent, leave the assignee as it is and add the `loop-owned` label. Then write your part of its loop state: tier, branch, worktree, tries, and `owner`, a new ID for this author such as `abc-12/author-2`. Check the task isn't blocked and isn't at a limit before you write anything; if it is, treat it as blocked as in step 2. Read the task back, and start an author only on a task whose assignment and owner read back as you wrote them. Before you write a new owner on a task that had one, stop its previous author if it may still be running and your harness lets you. The status stays as it is: the author moves it to in progress when it takes the task up.
 
@@ -157,7 +158,7 @@ It runs the tests itself and posts one review on the PR with inline comments. Th
 
 ### 8. Author actions every comment
 
-No review comment is dropped. Each one is either fixed in this PR or handed to a follow-up task. Send the author subagent back to the PR (the same one if it is still running, otherwise a fresh one on its current tier with the original brief plus the review, under a new owner ID you write first). It reads the verdict and counts from the `loop-review` line, posts them as a task comment in its own words (never the `loop-review` line itself, which the harness lets only the reviewer post), and sets the stage to actioning review. For every comment it does one of these:
+No review comment is dropped. Each one is either fixed in this PR or handed to a follow-up task. Send the author subagent back to the PR (the same one if it is still running, otherwise a fresh one on its current tier with the original brief plus the review, under a new owner ID you write first). It reads the verdict and counts with `harness/review-verdict.sh <pr>`, posts them as a task comment in its own words (the harness refuses any author command or comment that contains the `loop-review` marker, which only the reviewer may write), and sets the stage to actioning review. For every comment it does one of these:
 
 - **Fix it** in this PR. Reply on the thread with what changed and the commit, then resolve the thread.
 - **Hand it to a follow-up task.** This is for non-blocking findings only, when the fix is out of the task's scope or too large for this PR. Create the task in the tracker with the finding, its evidence and the file and lines. Link it to this task, tag it with the goal and mark it as a follow-up. Reply on the thread with the task's ID, then resolve the thread.
@@ -169,7 +170,7 @@ When every comment is handled, the author posts what it fixed, handed on and dis
 
 Follow-up tasks go through step 3 and into the graph like any other task, and step 5 takes them first. The goal isn't done until they are merged too.
 
-Start a new cold reviewer (step 7) on the updated PR whenever the author changed the PR's code after the review, and when any finding was disputed. Only a rebase that leaves the PR's changes the same keeps the old verdict. Tell it only which earlier findings were blocking, handed on or disputed, so it can check each one, as well as reviewing the new changes. Add one to the task's `review_cycle` each time you read a new review's verdict, and don't start a reviewer on a task at a limit. When a task reaches a limit, stop work on it: set it to blocked with a comment naming the limit, release it, and ask the human. Reconcile lists blocked tasks and checks limits before it assigns anything, so a stop partway through leaves nothing it would reassign.
+Start a new cold reviewer (step 7) on the updated PR whenever the author changed the PR's code after the review, and when any finding was disputed. Only a rebase that leaves the PR's changes the same keeps the old verdict. Tell it only which earlier findings were blocking, handed on or disputed, so it can check each one, as well as reviewing the new changes. Count each new review as "Limits" below says, and don't start a reviewer on a task at a limit. When a task reaches a limit, stop work on it: set it to blocked with a comment naming the limit, release it, and ask the human. Reconcile lists blocked tasks and checks limits before it assigns anything, so a stop partway through leaves nothing it would reassign.
 
 ### 9. Merge and move on
 
@@ -242,7 +243,7 @@ Stop and set the goal item's status when:
 
 - **done:** every task is merged (follow-ups included), every **Done when** check passes, main is green, and the STATUS block shows all of it
 - **waiting:** nothing is ready and in-flight work is waiting on the human
-- **failing:** a task has failed its checks, or its merge rules, the failure limit of times (default 3), each try with a different approach in the log
+- **failing:** a task has reached its failure limit (default 3) as "Limits" under Tracker conventions counts it, each failed approach recorded in a task comment
 - **blocked:** something outside your reach is missing
 - **over budget:** a round, time or turn limit is reached
 
@@ -283,8 +284,8 @@ Every author comment starts with its owner ID in brackets, such as `[abc-12/auth
 
 **Limits.** Both counts record attempts that have finished, so the last allowed attempt always runs to the end:
 
-- `tries` counts failed approaches. It starts at 0. Add one when an author's approach fails, with the reason in a task comment. An author that ends without reporting back, or that a restart finds gone, counts as a failed try if it pushed nothing since it started, so an author that keeps dying without progress still reaches the limit.
-- `review_cycle` counts reviews read. Add one when you read a new review's verdict, not when you start the reviewer, so a reviewer started twice after a restart costs one cycle.
+- `tries` counts failed approaches. It starts at 0. Add one when an author's approach fails, with the reason in a task comment. An author that ends without reporting back while you are running (a crash, or out of context) also counts, if it pushed nothing since it started, so an author that keeps dying without progress still reaches the limit. That approach isn't recorded as failed, so the next author may try it again. An author lost to your own restart doesn't count.
+- `review_cycle` counts reviews read. When the latest review's ID differs from `counted_review`, add one and set `counted_review` to that ID, in the same write. A review is counted once however many times it is read, and a reviewer started twice after a restart costs one cycle per review it posts.
 
 A task is at a limit when `tries` has reached the failure limit in `GOAL.md`, or `review_cycle` has reached the review-cycle limit and that latest review shows blocking findings. A task past its review-cycle limit with only non-blocking findings left isn't at a limit: an author still answers those. Only the human's answer to the limit's question resets a count (step 5).
 
@@ -293,15 +294,15 @@ A task is at a limit when `tries` has reached the failure limit in `GOAL.md`, or
 **Loop state.** On each task, in custom fields if the tool has them, otherwise as the last line of the description, rewritten in place:
 
 ```
-loop-state: {"owner": "abc-12/author-2", "tier": "fast", "escalated_round": null, "branch": "loop/auth/abc-12", "worktree": "/code/loop-auth-abc-12", "pr": 41, "stage": "actioning review", "review_cycle": 1, "tries": 1}
+loop-state: {"owner": "abc-12/author-2", "tier": "fast", "escalated_round": null, "branch": "loop/auth/abc-12", "worktree": "/code/loop-auth-abc-12", "pr": 41, "stage": "actioning review", "review_cycle": 1, "counted_review": 6275328303, "tries": 1}
 ```
 
 Who writes which field:
 
-- **Parent:** `owner`, `tier`, `escalated_round`, `branch`, `worktree`, `review_cycle` and `tries`. The limits live here so an author can't reset its own count. "Limits" above says how the two counts grow.
+- **Parent:** `owner`, `tier`, `escalated_round`, `branch`, `worktree`, `review_cycle`, `counted_review` and `tries`. The limits live here so an author can't reset its own count. "Limits" above says how the two counts grow.
 - **Author:** `stage` and `pr`, and only while `owner` is its own ID. You write these two only to correct them against the repo host, or to set the stage to merged.
 
-You write your fields before starting an author or after it reports back, never while an author you started is running. That holds in reconcile too, which only reads a task whose subagent is at work. Use custom fields where the tool has them, so each side writes only its own fields. On the description line, whoever writes reads the line just before writing and keeps the other's fields as they are. An author never changes `owner`: if the owner it reads isn't its own, it writes nothing. Few trackers can update a line only if it hasn't changed, so on the description line a stale author can still, rarely, write an old owner back between its read and its write, and can push in the gap between its owner check and the push. After every assignment, and in each reconcile, read the owner back, and if it isn't the author you last assigned, write that author back. The merge gate's branch and review checks catch the rest.
+You write your fields before starting an author or after it reports back, never while an author you started is running. That holds in reconcile too, which only reads a task whose subagent is at work. Use custom fields where the tool has them, so each side writes only its own fields. On the description line, whoever writes reads the line just before writing and keeps the other's fields as they are. An author never changes `owner`: if the owner it reads isn't its own, it writes nothing. Few trackers can update a line only if it hasn't changed, so on the description line a stale author can still, rarely, write an old owner back between its read and its write, and can push in the gap between its owner check and the push. After every assignment, and in each reconcile for a task with no subagent at work, read the owner back, and if it isn't the author you last assigned, write that author back. The merge gate's branch and review checks catch the rest.
 
 **Task comments.** One per stage change, from whoever made the change. The author's: work started, PR opened with test commands and exit codes, review counts from the `loop-review` line, what it fixed, handed on or disputed, failed approaches, what it needs when stuck. The parent's: assignment, escalation, corrections, limits reached, merge commit.
 
