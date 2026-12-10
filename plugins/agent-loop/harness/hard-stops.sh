@@ -251,8 +251,18 @@ split_words() {
         if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`") { brk(); continue }
         if (c == "$" && substr(text, i + 1, 1) == "(") { brk(); i++; continue }
         if (c == ">" || c == "<") {
-          flush(); print c
-          while (substr(text, i + 1, 1) == ">" || substr(text, i + 1, 1) == "&") i++
+          flush()
+          while (substr(text, i + 1, 1) == ">") i++
+          if (substr(text, i + 1, 1) == "&") {
+            # 2>&1 or >&- copies or closes a descriptor and writes no file:
+            # print >& and drop the number. >& file still writes the file.
+            i++; j = i + 1
+            while (substr(text, j, 1) ~ /[0-9]/) j++
+            if (j == i + 1 && substr(text, j, 1) == "-") j++
+            d = substr(text, j, 1)
+            if (j > i + 1 && (j > n || d == " " || d == "\t" || d == "\n" || d == ";" || d == "|" || d == "&" || d == ")" || d == "`")) { print ">&"; i = j - 1; continue }
+          }
+          print c
           continue
         }
         w = w c; inword = 1
@@ -675,11 +685,7 @@ EOF3
 # A hook that outlasts the agent's time limit (often 120 s) may let the
 # command run, so a command that takes too long to check is refused.
 # AL_HOOK_TIME_LIMIT can only lower the 60 s default (the tests use it).
-TIME_LIMIT=60
-case "${AL_HOOK_TIME_LIMIT:-}" in
-  ''|*[!0-9]*) ;;
-  *) [ "$AL_HOOK_TIME_LIMIT" -lt "$TIME_LIMIT" ] && TIME_LIMIT=$AL_HOOK_TIME_LIMIT ;;
-esac
+TIME_LIMIT=$(al_time_limit)
 SECONDS=0
 TIMED_OUT=0
 
@@ -824,15 +830,70 @@ check_segment() {
       # File commands: every path for these, the target for cp, mv, ln and
       # install, must be in a temp folder outside the repo.
       rm|rmdir|unlink|touch|mkdir|shred|cp|mv|ln|install)
-        local targets="" last="" a first=1
-        for a in "$@"; do
-          [ "$first" = 1 ] && { first=0; continue; }
-          case "$a" in -*|">"|"<") continue ;; esac
+        # Redirects (already checked above) and their targets are skipped,
+        # with a file descriptor number just before them, and so are option
+        # values. A -t or --target-directory value is the target.
+        local targets="" last="" a k nwords=$# vals tdir="" opts=1 skip=0 count=0 dirs=0
+        case "$cmd" in
+          mkdir) vals=m ;;
+          touch) vals=drt ;;
+          install) vals=mogtS ;;
+          cp|mv|ln) vals=tS ;;
+          shred) vals=ns ;;
+          *) vals="" ;;
+        esac
+        k=2
+        while [ "$k" -le "$nwords" ]; do
+          a=${!k}
+          k=$((k + 1))
+          if [ "$skip" = 1 ]; then skip=0; continue; fi
+          if [ "$skip" = t ]; then skip=0; tdir=$a; continue; fi
+          case "$a" in ">"|"<") skip=1; continue ;; ">&") continue ;; esac
+          if [ "$k" -le "$nwords" ]; then
+            case "${!k}" in ">"|"<"|">&") case "$a" in *[!0-9]*) ;; *) continue ;; esac ;; esac
+          fi
+          if [ "$opts" = 1 ]; then
+            case "$a" in
+              --) opts=0; continue ;;
+              --target-directory=*) tdir=${a#*=}; continue ;;
+              --target-directory) skip=t; continue ;;
+              --mode|--date|--reference|--time|--owner|--group|--suffix|--iterations|--size|--context|--strip-program) skip=1; continue ;;
+              --*) continue ;;
+              -?*)
+                # A short group: the first letter that takes a value takes
+                # the rest of the word, or the next word.
+                local g=${a#-} ch
+                while [ -n "$g" ]; do
+                  ch=${g:0:1}
+                  g=${g:1}
+                  [ "$cmd" = install ] && [ "$ch" = d ] && dirs=1
+                  case "$vals" in *"$ch"*) ;; *) continue ;; esac
+                  if [ -n "$g" ]; then
+                    [ "$ch" = t ] && tdir=$g
+                  elif [ "$ch" = t ]; then skip=t
+                  else skip=1
+                  fi
+                  break
+                done
+                continue
+                ;;
+            esac
+          fi
           last=$a
-          case "$cmd" in cp|mv|ln|install) ;; *) targets="$targets
+          count=$((count + 1))
+          case "$cmd" in cp|mv|ln) ;; install) [ "$dirs" = 1 ] && targets="$targets
+$a" ;; *) targets="$targets
 $a" ;; esac
         done
-        case "$cmd" in cp|mv|ln|install) targets=$last ;; esac
+        case "$cmd" in
+          cp|mv|ln|install)
+            if [ -n "$tdir" ]; then targets=$tdir
+            elif [ "$cmd" = ln ] && [ "$count" = 1 ]; then targets=.
+            elif [ "$dirs" = 1 ]; then :
+            elif [ "$count" -ge 1 ]; then targets=$last
+            fi
+            ;;
+        esac
         while IFS= read -r a; do
           [ -n "$a" ] || continue
           reviewer_may_write "$(al_abs "$a" "$SEG_DIR")" || al_add_reason "The cold reviewer only comments. It doesn't change $a ($cmd)."

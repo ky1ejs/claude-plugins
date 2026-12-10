@@ -67,6 +67,8 @@ hook 0 "no loop run: .env read allowed" "$(file_in Read "$WORK/plain/.env" | jq 
 
 hook 0 "push own loop branch" "$(bash_in 'git push -u origin loop/goal/task-1')"
 hook 0 "push current loop branch, no refspec" "$(bash_in 'git push')"
+hook 0 "push current loop branch with both streams joined" "$(bash_in 'git push 2>&1')"
+hook 0 "push own loop branch with both streams joined" "$(bash_in 'git push -u origin loop/goal/task-1 2>&1 | tail -3')"
 hook 0 "force-with-lease on loop branch" "$(bash_in 'git push --force-with-lease origin loop/goal/task-1')"
 hook 2 "push to main" "$(bash_in 'git push origin main')"
 hook 2 "push HEAD:main" "$(bash_in 'git push origin HEAD:refs/heads/main')"
@@ -156,6 +158,23 @@ hook 2 "reviewer removes a source file" "$(bash_in "rm src/a.ts" "$REPO" cold-re
 hook 2 "reviewer copies over a source file" "$(bash_in "cp /tmp/x src/a.ts" "$REPO" cold-reviewer)"
 hook 2 "reviewer touches a file in the repo" "$(bash_in "touch src/new.ts" "$REPO" cold-reviewer)"
 hook 2 "reviewer moves a file into the repo" "$(bash_in "mv /tmp/x notes.md" "$REPO" cold-reviewer)"
+hook 0 "reviewer mkdir in /tmp with stderr dropped" "$(bash_in "mkdir -p /tmp/cr 2>/dev/null" "$REPO" cold-reviewer)"
+hook 0 "reviewer rm in /tmp with stderr dropped" "$(bash_in "rm -f /tmp/cr/old.json 2>/dev/null" "$REPO" cold-reviewer)"
+hook 0 "reviewer cp in /tmp with both streams joined" "$(bash_in "cp /tmp/a /tmp/b >/dev/null 2>&1" "$REPO" cold-reviewer)"
+hook 0 "reviewer reads a file with both streams joined" "$(bash_in "cat /tmp/cr/a 2>&1" "$REPO" cold-reviewer)"
+hook 2 "reviewer writes a file with >& file" "$(bash_in "echo x >& notes.md" "$REPO" cold-reviewer)"
+hook 2 "reviewer cp into the repo then joins streams" "$(bash_in "cp /tmp/x src/a.ts 2>&1" "$REPO" cold-reviewer)"
+hook 2 "a push with both streams joined is still checked" "$(bash_in "git push origin main 2>&1" "$REPO" author)"
+hook 2 "reviewer cp into the repo with stderr dropped" "$(bash_in "cp /tmp/x src/a.ts 2>/dev/null" "$REPO" cold-reviewer)"
+hook 2 "reviewer mv into the repo with stdout dropped" "$(bash_in "mv /tmp/x src/a.ts >/dev/null" "$REPO" cold-reviewer)"
+hook 0 "reviewer mkdir -m 700 in /tmp" "$(bash_in "mkdir -m 700 /tmp/cr" "$REPO" cold-reviewer)"
+hook 0 "reviewer mkdir -pm 700 in /tmp" "$(bash_in "mkdir -pm 700 /tmp/cr" "$REPO" cold-reviewer)"
+hook 0 "reviewer touch -d in /tmp" "$(bash_in "touch -d 2020-01-01 /tmp/cr/a" "$REPO" cold-reviewer)"
+hook 2 "reviewer ln -s with one operand links into the repo" "$(bash_in "ln -s /tmp/x" "$REPO" cold-reviewer)"
+hook 2 "reviewer cp -t into the repo" "$(bash_in "cp -t src /tmp/x" "$REPO" cold-reviewer)"
+hook 2 "reviewer cp --target-directory into the repo" "$(bash_in "cp --target-directory=src /tmp/x" "$REPO" cold-reviewer)"
+hook 0 "reviewer cp -t into /tmp" "$(bash_in "cp -t /tmp/cr /tmp/x" "$REPO" cold-reviewer)"
+hook 2 "reviewer install -d into the repo" "$(bash_in "install -d /tmp/cr src/new" "$REPO" cold-reviewer)"
 hook 0 "author still removes a build folder" "$(bash_in "rm -rf dist" "$REPO" author)"
 hook 0 "reviewer writes its review file to /tmp with a file tool" "$(file_in Write /tmp/cr/findings.json cold-reviewer)"
 hook 2 "reviewer writes into the repo with a file tool" "$(file_in Write "$REPO/notes.md" cold-reviewer)"
@@ -410,8 +429,10 @@ start=$(date +%s)
 out=$(bash_in "$LONG git push origin main" "$REPO" author | AL_HOOK_TIME_LIMIT=1 "$HARNESS/hard-stops.sh" 2>&1); code=$?
 if [ "$code" = 2 ] && printf '%s' "$out" | grep -q 'too long for the hook'; then ok; else bad "a command that outlasts the time limit is refused (exit $code)" "$out"; fi
 if [ $(( $(date +%s) - start )) -le 15 ]; then ok; else bad "the time limit stops the check" ""; fi
-out=$(bash_in "git status" "$REPO" author | AL_HOOK_TIME_LIMIT=999 "$HARNESS/hard-stops.sh" 2>&1); code=$?
-if [ "$code" = 0 ]; then ok; else bad "AL_HOOK_TIME_LIMIT can't raise the limit, and a short command passes (exit $code)" "$out"; fi
+for pair in ":60" "5:5" "59:59" "60:60" "999:60" "99999999999999999999:60" "abc:60" "-5:60"; do
+  got=$(AL_HOOK_TIME_LIMIT=${pair%%:*} bash -c '. "$1/lib.sh"; al_time_limit' _ "$HARNESS")
+  if [ "$got" = "${pair##*:}" ]; then ok; else bad "AL_HOOK_TIME_LIMIT=${pair%%:*} gives a limit of ${pair##*:} (got $got)" ""; fi
+done
 hook 0 "a test behind timeout -k is still allowed" "$(bash_in "timeout -k 5 600 npm test" "$REPO" author)"
 hook 2 "a push in a while condition" "$(bash_in "while git push origin main; do break; done" "$REPO" author)"
 # Wrappers' long options with separate values, and env's split string.
