@@ -101,6 +101,30 @@ expect "stops on findings that aren't JSON" "$(build "$T/broken.json" "$T/broken
 expect "stops without an output file" "$(bash "$BUILD" "$URL" "$T/findings.json" "$T/summary.md" >/dev/null 2>&1; echo $?)" 1
 expect "stops on a URL that isn't a PR" "$(bash "$BUILD" https://github.acme-corp.com/acme/relay/issues/1 "$T/findings.json" "$T/summary.md" "$T/x.json" >/dev/null 2>&1; echo $?)" 1
 
+# A large PR: a diff and a set of commentable lines past Linux's 128 KB cap on
+# one argument, with two hunks in one file for the same-hunk range rule.
+BIG="$T/big"
+mkdir -p "$BIG"
+cp "$GH_FIXTURE_DIR/pr.json" "$BIG/pr.json"
+{
+  cat "$GH_FIXTURE_DIR/diff.patch"
+  printf 'diff --git a/src/big.ts b/src/big.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/big.ts\n@@ -0,0 +1,6000 @@\n'
+  for i in $(seq 1 6000); do printf '+export const value%04d = "%s";\n' "$i" "padding-padding-padding"; done
+  printf 'diff --git a/src/two.ts b/src/two.ts\n--- a/src/two.ts\n+++ b/src/two.ts\n'
+  printf '@@ -1,2 +1,3 @@\n a\n+b\n c\n@@ -20,2 +21,3 @@\n x\n+y\n z\n'
+} >"$BIG/diff.patch"
+cat >"$T/big.json" <<'JSON'
+[
+  {"path": "src/big.ts", "line": 5999, "start_line": 5990, "body": "range in one hunk"},
+  {"path": "src/two.ts", "line": 22, "start_line": 2, "body": "range across two hunks"}
+]
+JSON
+expect "the large diff is past the argument cap" "$([ "$(wc -c <"$BIG/diff.patch")" -gt 131072 ] && echo yes)" yes
+expect "builds a review for a large PR" "$(GH_FIXTURE_DIR="$BIG" build "$T/big.json" "$T/big-review.json")" 0
+expect "keeps a range inside one hunk" "$(jq '.comments[0].start_line' "$T/big-review.json")" 5990
+expect "a range across two hunks becomes one line" "$(jq '.comments[1] | has("start_line")' "$T/big-review.json")" false
+expect "fetch-pr.sh reads a large PR" "$(GH_FIXTURE_DIR="$BIG" bash "$SKILL/fetch-pr.sh" "$URL" 2>/dev/null | jq '.diff | length > 131072')" true
+
 # Wrong host fails like an unauthenticated one.
 expect "stops when gh can't reach the host" "$(bash "$BUILD" https://github.com/acme/relay/pull/482 "$T/findings.json" "$T/summary.md" "$T/gh.json" 2>&1 >/dev/null | grep -c "gh auth login --hostname github.com")" 1
 

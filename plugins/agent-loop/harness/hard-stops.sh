@@ -371,7 +371,7 @@ check_gh() {
     # inside field values. Values gh reads from a file (--input, -F x=@file)
     # can't be checked here, so the writes that need them are refused, and the
     # reviewer's files are read for the checks below.
-    local endpoint="" method="" fields=0 input=0 inputs="" branch="" branch_file=0 query_file=0 files="" events="" next="skip" writes=0 val ftype
+    local endpoint="" method="" fields=0 input=0 inputs="" event_files="" branch="" branch_file=0 query_file=0 files="" events="" next="skip" writes=0 val ftype
     for tok in "$@"; do
       if [ -n "$next" ]; then
         case "$next" in
@@ -409,7 +409,13 @@ ${tok#--input=}"; continue ;;
         F:@*)
           files="$files
 ${val#*=@}"
-          case "$val" in branch=*) branch_file=1 ;; query=*) query_file=1 ;; esac ;;
+          case "$val" in
+            branch=*) branch_file=1 ;;
+            query=*) query_file=1 ;;
+            # gh sends an event file's text as the value, so read it as text.
+            event=*) event_files="$event_files
+${val#event=@}" ;;
+          esac ;;
         *)
           case "$val" in
             branch=*) branch=${val#branch=} ;;
@@ -537,7 +543,13 @@ $orig
 "*) jq -e 'type == "object"' "$f" >/dev/null 2>&1 ||
                   al_add_reason "The review's file $f isn't a JSON object the hook can read, so it can't check the event. Write valid JSON and post it again." ;;
           esac
-          events="$events $(jq -r '.event? // empty' "$f" 2>/dev/null | head -n 1)"
+          case "$event_files
+" in
+            *"
+$orig
+"*) events="$events $(tr -d '[:space:]' <"$f")" ;;
+            *) events="$events $(jq -r '.event? // empty' "$f" 2>/dev/null | head -n 1)" ;;
+          esac
         else
           al_add_reason "The review's file $f doesn't exist yet or can't be read, so the hook can't check it. Write the file in one command, then post it with --input <absolute path> in the next."
         fi
@@ -562,11 +574,42 @@ EOF2
     case "${2:-}" in
       merge|close|ready|edit|reopen) al_add_reason "The cold reviewer only comments (gh pr ${2})." ;;
       review)
-        case "$all" in *" --approve "*|*" -a "*|*" --request-changes "*|*" -r "*|*" --approve="*|*" --request-changes="*)
+        case "$all" in *" --approve "*|*" --request-changes "*|*" --approve="*|*" --request-changes="*)
           al_add_reason "The cold reviewer only comments: no approvals or requested changes." ;;
         esac
+        # Short flags group (-ab ok is --approve --body ok) and take =value
+        # (-a=true), so refuse any short-flag word with an a or r in its flags.
+        for tok in "$@"; do
+          case "$tok" in
+            --*|-) ;;
+            -*) case "${tok%%=*}" in *a*|*r*)
+                  al_add_reason "The cold reviewer only comments: no approvals or requested changes ($tok). Post with gh pr review --comment, or build-review.sh's command."
+                  break ;;
+                esac ;;
+          esac
+        done
         ;;
     esac
+  fi
+  # Only the cold reviewer posts or edits a PR review. The merge gate reads
+  # verdicts from reviews only, and a review's body can reach gh in ways the
+  # hook can't read (standard input, a file written in the same command, a
+  # command substitution), so other subagents don't write reviews at all.
+  # Replying on a review thread uses pulls/<n>/comments/<id>/replies.
+  if [ -n "$AGENT_TYPE" ] && [ "$IS_REVIEWER" = 0 ]; then
+    if [ "${1:-}" = pr ] && [ "${2:-}" = review ]; then
+      al_add_reason "Only the cold reviewer posts a PR review during a loop. Reply on a review thread instead (gh api repos/<owner>/<repo>/pulls/<n>/comments/<id>/replies)."
+    fi
+    if [ "${1:-}" = api ] && [ "${writes:-0}" = 1 ]; then
+      case "${endpoint:-}" in
+        repos/*/pulls/*/reviews|repos/*/pulls/*/reviews/*)
+          al_add_reason "Only the cold reviewer posts or edits a PR review during a loop. Reply on a review thread instead (gh api repos/<owner>/<repo>/pulls/<n>/comments/<id>/replies)." ;;
+      esac
+    fi
+    if [ "${1:-}" = api ] && [ "${endpoint:-}" = graphql ] &&
+      printf '%s' "$all" | grep -Eq '(add|submit|update)PullRequestReview[^a-zA-Z]|addPullRequestReview$'; then
+      al_add_reason "Only the cold reviewer posts or edits a PR review during a loop."
+    fi
   fi
   # Only the cold reviewer posts a verdict, and the command text isn't the only
   # way a body reaches gh: read the files it posts too (gh api --input or
@@ -581,6 +624,8 @@ $tok"; want=1; continue; fi
         --body-file|-F) [ "$want" = 1 ] && want=2 ;;
         --body-file=*) bodies="$bodies
 ${tok#--body-file=}" ;;
+        -F?*) [ "$want" = 1 ] && bodies="$bodies
+${tok#-F}" ;;
       esac
     done
     while IFS= read -r b; do
@@ -600,11 +645,33 @@ EOF3
 check_segment() {
   local depth=$1 cmd i n w prev="" redirect=0 writes=0 git_dir sub
   shift
-  # Drop leading assignments and wrappers.
+  # Drop leading assignments and wrappers, with the wrappers' own options,
+  # so timeout 30 gh ... or nice -n 5 git push is checked as the command.
+  local wrap
   while [ $# -gt 0 ]; do
     case "$1" in
-      *=*) case "$1" in -*) break ;; esac; shift ;;
-      sudo|command|exec|env|nohup|time|nice|xargs) shift ;;
+      -*) break ;;
+      *=*) shift ;;
+      sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas)
+        wrap=$(basename "$1"); shift
+        while [ $# -gt 0 ]; do
+          case "$wrap:$1" in
+            *:--) shift; break ;;
+            env:-S|env:--split-string)
+              # env -S runs its value as a command line.
+              [ -n "${2:-}" ] && check_command "$2" $((depth + 1)); return 0 ;;
+            env:-S?*) check_command "${1#-S}" $((depth + 1)); return 0 ;;
+            nice:-n|env:-u|env:-C|sudo:-u|sudo:-g|sudo:-C|sudo:-D|doas:-u|exec:-a|xargs:-I|xargs:-n|xargs:-P|xargs:-L|xargs:-d|xargs:-E|xargs:-s|xargs:-a|timeout:-s|timeout:-k|timeout:--signal|timeout:--kill-after|stdbuf:-i|stdbuf:-o|stdbuf:-e|ionice:-c|ionice:-n|ionice:-p)
+              shift 2 ;;
+            *:-*) shift ;;
+            *) break ;;
+          esac
+        done
+        case "$wrap" in
+          # The first word after the options is a value, not the command.
+          timeout|chrt|taskset) [ $# -gt 0 ] && shift ;;
+        esac
+        ;;
       *) break ;;
     esac
   done
@@ -766,12 +833,12 @@ TOP_SEGMENTS=0
 if [ -n "$CMD" ]; then
   SEG_DIR=$CWD
   TOP_SEGMENTS=$(count_segments "$CMD")
-  check_command "$CMD" 0
 
-  # Deny patterns from GOAL.md run on the whole command text, except the
-  # body of a heredoc that cat writes to a file with a quoted delimiter
-  # (cat > f <<'X', no pipe on the line), which is data such as a review,
-  # not a command. The body is skipped only when nothing follows its closing
+  # The command checks and GOAL.md's deny patterns read the command text,
+  # except the body of a heredoc that cat writes to a file with a quoted
+  # delimiter (cat > f <<'X', no pipe on the line), which is data such as a
+  # review, not a command: a review that names `gh pr merge` in backticks
+  # runs nothing. The body is skipped only when nothing follows its closing
   # delimiter, since a later line could run the file. Any other heredoc,
   # here-string or a delimiter the hook can't read is checked. A pattern that
   # won't parse blocks, so a typo can't switch a stop off.
@@ -792,6 +859,8 @@ if [ -n "$CMD" ]; then
         d = substr($0, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047\\]/, "", d); skip = d
       }
     }')
+  check_command "$DENY_TEXT" 0
+
   while IFS= read -r pat; do
     [ -n "$pat" ] || continue
     printf '%s' "$DENY_TEXT" | grep -Eq -- "$pat" 2>/dev/null

@@ -98,7 +98,7 @@ When you upgrade from 0.1.0, copy `templates/ci/loop-review.yml` into the repo a
 | 12 | Only remove the loop's own worktrees | in `hard-stops.sh` |
 | 4 to 8, 11 | Done check, limits, model tier, author's own branch | Planned: a stop hook on `loop-status.sh` and a subagent gate. Until then the skills carry them. The hook already keeps pushes on the loop prefix, but not on the author's own branch |
 
-Shell checks split the command into words the way the shell would, through quotes, `&&`, `;`, `&`, pipes, subshells, `bash -c`, `eval` and wrappers such as `sudo` and `env`, and follow `cd` and `git -C` to find which branch a push comes from. A push from a folder the hook can't resolve is refused. They still catch an agent's ordinary commands, not a determined bypass such as a script that pushes for it, which is why the repo host's ruleset matters.
+Shell checks split the command into words the way the shell would, through quotes, `&&`, `;`, `&`, pipes, subshells, `bash -c`, `eval` and wrappers such as `sudo`, `env`, `timeout` and `nice` with their own options, and follow `cd` and `git -C` to find which branch a push comes from. The body of a heredoc that `cat` writes to a file with a quoted delimiter is data, not commands, unless a later line in the same command runs it, so a review that names `gh pr merge` in backticks is not refused. A push from a folder the hook can't resolve is refused. They still catch an agent's ordinary commands, not a determined bypass such as a script that pushes for it, which is why the repo host's ruleset matters.
 
 ## Testing
 
@@ -156,7 +156,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Script.** `harness/review-verdict.sh <pr> [dir] [owner/repo]`, used by the merge gate and the done check. With `- reviewer-login: <login>` in `GOAL.md`, only that account's reviews count.
 
-- **All three agents:** called from the merge-gate hook. The hook also refuses a `loop-review` line from any named agent but the cold reviewer.
+- **All three agents:** called from the merge-gate hook. The hook also refuses a `loop-review` line from any named agent but the cold reviewer, and refuses to let any named agent but the cold reviewer post or edit a PR review at all (`gh pr review`, `gh api` writes to `pulls/<n>/reviews`, GraphQL review mutations), since a review's body can reach `gh` in ways the hook can't read. Other agents reply on review threads instead.
 - **Repo host:** `templates/ci/loop-review.yml` runs on PR and review events, parses the latest review's line and sets a `loop-review` status: failing when blocking > 0, the line is missing, or the review was on different changes. Set the repo variable `LOOP_REVIEWER_LOGIN` to limit it to one account. Make it a required check in the ruleset.
 - **Limit:** if the author and the reviewer post as the same account, the host can't tell their reviews apart, so only the hook stands between an author and a forged verdict. Give the reviewer its own account and set `reviewer-login` for the strong version.
 
@@ -219,7 +219,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Rule.** The cold reviewer comments only: no commits, approvals, merges or resolved threads. It never sees the author's brief, report or reasoning.
 
-- **Claude Code:** the reviewer agent's `disallowedTools` (in the `cold-review` plugin) removes `Edit` and `Write`, and this plugin's hard-stop hook denies `git push`, `gh pr merge`, approvals and thread resolution when the hook input's `agent_type` is the reviewer. The hook reads a review's `--input` file before the command runs, so the reviewer must post it in a command of its own, and the file must be JSON. Isolation is native: a subagent starts with a fresh context.
+- **Claude Code:** the reviewer agent's `disallowedTools` (in the `cold-review` plugin) removes `Edit` and `Write`, and this plugin's hard-stop hook denies `git push`, `gh pr merge`, approvals and thread resolution when the hook input's `agent_type` is the reviewer. The hook reads a review's `--input` file before the command runs, so the reviewer must post it in a command of its own, and the file must be JSON. A `-F event=@file` value is read as the file's text, and `gh pr review` short flags with an `a` or `r` in them (`-a`, `-ab ok`, `-r=true`) are refused. Isolation is native: a subagent starts with a fresh context.
 - **Cursor:** `readonly: true` on the reviewer agent. Whether that blocks shell commands like `gh pr review --approve` isn't documented in what I read, so keep the hook too.
 - **Codex:** unverified whether a custom agent can be made read-only or whether hook input names the agent.
 - **Repo host:** run reviews under a bot identity whose token can comment but not push or merge.

@@ -82,13 +82,19 @@ files_json=$(api --paginate "repos/$OWNER/$REPO/pulls/$NUM/files" | jq -s 'add /
 ]')
 
 # --- Diff (raw), then an annotated copy with line-number gutter ---
-diff_text=$(api "repos/$OWNER/$REPO/pulls/$NUM" -H "Accept: application/vnd.github.v3.diff") \
+# Each piece goes to jq from a file, not as an argument: Linux caps one
+# argument at 128 KB, and a large PR's diff is bigger than that.
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+api "repos/$OWNER/$REPO/pulls/$NUM" -H "Accept: application/vnd.github.v3.diff" >"$TMP/diff" \
   || die "could not fetch diff for PR #$NUM"
-annotated=$(printf '%s\n' "$diff_text" | awk -v MODE=annotate -f "$AWK_LIB")
+awk -v MODE=annotate -f "$AWK_LIB" "$TMP/diff" >"$TMP/annotated"
+printf '%s' "$pr_meta" >"$TMP/pr.json"
+printf '%s' "$files_json" >"$TMP/files.json"
 
 jq -n \
-  --argjson pr "$pr_meta" \
-  --argjson files "$files_json" \
-  --arg diff "$diff_text" \
-  --arg annotatedDiff "$annotated" \
-  '{ pr: $pr, files: $files, diff: $diff, annotatedDiff: $annotatedDiff }'
+  --slurpfile pr "$TMP/pr.json" \
+  --slurpfile files "$TMP/files.json" \
+  --rawfile diff "$TMP/diff" \
+  --rawfile annotatedDiff "$TMP/annotated" \
+  '{ pr: $pr[0], files: $files[0], diff: $diff, annotatedDiff: $annotatedDiff }'

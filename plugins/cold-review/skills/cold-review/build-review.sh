@@ -14,7 +14,8 @@ set -euo pipefail
 #     - side defaults to RIGHT (the new version of the code).
 #     - start_line and start_side are optional, for a multi-line range.
 #       start_side defaults to side. A range whose start is not commentable
-#       on that side, or not above the end, becomes a one-line comment.
+#       on that side, not above the end, or in another hunk, becomes a
+#       one-line comment.
 #     - other fields (category, confidence, label) are ignored.
 #   SUMMARY_FILE  : its contents become the review's body.
 #   OUT_FILE      : where the review JSON is written.
@@ -88,30 +89,39 @@ head_after=$(api "repos/$OWNER/$REPO/pulls/$NUM" --jq '.head.sha') \
   || die "could not read PR #$NUM"
 [[ "$head_after" == "$head_sha" ]] || die "the PR changed while the review was being built. Run again."
 
-commentable=$(printf '%s\n' "$diff_text" \
+# Everything big goes to jq from a file, not as an argument: Linux caps one
+# argument at 128 KB, and a large PR's set of commentable lines is bigger.
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+printf '%s\n' "$diff_text" \
   | awk -v MODE=commentable -f "$AWK_LIB" \
-  | jq -R 'split("\t") | {path: .[0], side: .[1], line: (.[2]|tonumber)}' \
-  | jq -s '.')
+  | jq -R 'split("\t") | {path: .[0], side: .[1], line: (.[2]|tonumber), hunk: (.[3]|tonumber)}' \
+  | jq -s '.' >"$TMP/set.json"
+printf '%s' "$findings" >"$TMP/findings.json"
 
 # Split findings into valid (anchor is in the diff) and dropped.
-valid=$(jq -n --argjson c "$findings" --argjson set "$commentable" \
-  '[ $c[] | . as $x | select(any($set[]; .path==$x.path and .side==$x.side and .line==$x.line)) ]')
-dropped=$(jq -n --argjson c "$findings" --argjson set "$commentable" \
-  '[ $c[] | . as $x | select(any($set[]; .path==$x.path and .side==$x.side and .line==$x.line) | not) ]')
+jq -n --slurpfile c "$TMP/findings.json" --slurpfile set "$TMP/set.json" '
+  $set[0] as $s
+  | [ $c[0][] | . as $x | (first($s[] | select(.path==$x.path and .side==$x.side and .line==$x.line)) // null) as $hit
+      | if $hit then . + {_hunk: $hit.hunk} else . + {_dropped: true} end ]' >"$TMP/split.json"
+jq '[ .[] | select(._dropped) | del(._dropped) ]' "$TMP/split.json" >"$TMP/dropped.json"
 
-# A range's start must be commentable too, on the same side, and above the
-# end; otherwise GitHub rejects the whole review. Keep the finding as a
-# single-line comment on its end line instead.
-valid=$(jq --argjson set "$commentable" '[ .[] | . as $x |
+# A range's start must be commentable too, on the same side, above the end
+# and in the same hunk; otherwise GitHub rejects the whole review. Keep the
+# finding as a single-line comment on its end line instead.
+jq --slurpfile set "$TMP/set.json" '$set[0] as $s | [ .[] | select(._dropped | not) | . as $x |
   if .start_line then
-    (.start_line|tonumber) as $s | (.start_side // .side) as $ss |
-    if $ss == .side and $s < .line and any($set[]; .path==$x.path and .side==$ss and .line==$s) then
-      .start_line = $s | .start_side = $ss
+    (.start_line|tonumber) as $sl | (.start_side // .side) as $ss |
+    if $ss == .side and $sl < .line
+       and any($s[]; .path==$x.path and .side==$ss and .line==$sl and .hunk==$x._hunk) then
+      .start_line = $sl | .start_side = $ss
     else . + {range_dropped: true} | del(.start_line, .start_side) end
-  else . end ]' <<<"$valid")
-range_dropped=$(jq '[.[] | select(.range_dropped)]' <<<"$valid")
+  else . end | del(._hunk) ]' "$TMP/split.json" >"$TMP/valid.json"
+dropped=$(cat "$TMP/dropped.json")
+valid=$(cat "$TMP/valid.json")
+range_dropped=$(jq '[.[] | select(.range_dropped)]' "$TMP/valid.json")
 if [[ "$(jq 'length' <<<"$range_dropped")" -gt 0 ]]; then
-  echo "Warning: kept these as single-line comments, since their range start isn't commentable:" >&2
+  echo "Warning: kept these as single-line comments, since their range start isn't commentable in the same hunk:" >&2
   jq -r '.[] | "  - \(.path):\(.line) [\(.side)]: \(.body[0:80])"' <<<"$range_dropped" >&2
 fi
 
@@ -132,14 +142,14 @@ if [[ "$valid_count" -eq 0 && "$dropped_count" -gt 0 && "${ALLOW_NO_COMMENTS:-0}
 fi
 
 # Only the fields the API accepts.
-comments_payload=$(jq '[.[] | {path, line, side, body}
-  + (if .start_line then {start_line, start_side} else {} end)]' <<<"$valid")
+jq '[.[] | {path, line, side, body}
+  + (if .start_line then {start_line, start_side} else {} end)]' "$TMP/valid.json" >"$TMP/comments.json"
 
 jq -n \
   --arg commit "$head_sha" \
   --rawfile body "$SUMMARY_FILE" \
-  --argjson comments "$comments_payload" \
-  '{commit_id: $commit, body: $body, event: "COMMENT", comments: $comments}' >"$OUT_FILE" \
+  --slurpfile comments "$TMP/comments.json" \
+  '{commit_id: $commit, body: $body, event: "COMMENT", comments: $comments[0]}' >"$OUT_FILE" \
   || die "could not write $OUT_FILE"
 
 # An absolute path, so the posting command works from any folder.

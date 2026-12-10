@@ -1,16 +1,18 @@
 # diff-lines.awk — parse a unified diff (git/gh format).
 #
 # Two modes, selected via -v MODE=...:
-#   commentable : emit one "path<TAB>side<TAB>line" row per line that GitHub will
+#   commentable : emit one "path<TAB>side<TAB>line<TAB>hunk" row per line that GitHub will
 #                 accept an inline review comment on. Used to validate/filter
 #                 findings before posting so the reviews API doesn't 422 on a bad
 #                 anchor (it rejects the ENTIRE review if any one comment is off).
+#                 hunk numbers the diff's hunks from 1, so a multi-line range
+#                 can be checked to start and end in the same hunk.
 #   annotate    : re-emit the diff with an "old new" line-number gutter so the
 #                 reviewer can read exact line numbers to anchor comments to.
 #
 # Portable: uses only POSIX awk features (no gawk 3-arg match / gensym).
 
-BEGIN { newpath=""; oldpath=""; newLine=0; oldLine=0; inhunk=0 }
+BEGIN { newpath=""; oldpath=""; newLine=0; oldLine=0; inhunk=0; hunk=0 }
 
 {
   line = $0
@@ -34,7 +36,7 @@ BEGIN { newpath=""; oldpath=""; newLine=0; oldLine=0; inhunk=0 }
     sub(/^-/,"",old); sub(/^\+/,"",new)
     split(new,na,","); newLine=na[1]+0
     split(old,oa,","); oldLine=oa[1]+0
-    inhunk=1
+    inhunk=1; hunk++
     if (MODE=="annotate") printf "            %s\n", line
     next
   }
@@ -63,5 +65,5 @@ BEGIN { newpath=""; oldpath=""; newLine=0; oldLine=0; inhunk=0 }
   }
 }
 
-function emit(path,side,ln) { printf "%s\t%s\t%d\n", path, side, ln }
+function emit(path,side,ln) { printf "%s\t%s\t%d\t%d\n", path, side, ln, hunk }
 function annot(o,n,sym,txt) { printf "%5s %5s %s%s\n", o, n, sym, txt }

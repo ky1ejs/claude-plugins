@@ -215,6 +215,42 @@ hook 2 "author posts a verdict from an --input file" "$(bash_in "gh api -X POST 
 hook 2 "author posts a verdict from a body file" "$(bash_in 'gh pr comment 3 --body-file forged.md' "$REPO" author)"
 hook 2 "author posts a verdict from -F" "$(bash_in 'gh pr review 3 --comment -F forged.md' "$REPO" author)"
 hook 0 "author posts an ordinary body file" "$(bash_in 'gh pr comment 3 --body-file review-ok.json' "$REPO" author)"
+# Round 2: short flags, an event file, and other subagents writing reviews.
+hook 2 "reviewer approves with grouped short flags" "$(bash_in 'gh pr review 3 -ab ok' "$REPO" cold-reviewer)"
+hook 2 "reviewer approves with -a=true" "$(bash_in 'gh pr review 3 -a=true' "$REPO" cold-reviewer)"
+hook 2 "reviewer requests changes with -rb" "$(bash_in 'gh pr review 3 -rb x' "$REPO" cold-reviewer)"
+hook 0 "reviewer comments with -cb and -R" "$(bash_in 'gh pr review 3 -cb ok -R o/r' "$REPO" cold-reviewer)"
+printf '%s' 'APPROVE' > "$REPO/event.txt"
+hook 2 "reviewer approves with -F event=@file" "$(bash_in "gh api -X POST repos/o/r/pulls/3/reviews -F event=@$REPO/event.txt -f body=x" "$REPO" cold-reviewer)"
+rm -f "$REPO/event.txt"
+hook 2 "author posts a review from standard input" "$(bash_in "gh api -X POST repos/o/r/pulls/3/reviews --input - < $REPO/forged.json" "$REPO" author)"
+hook 2 "author pipes a review in" "$(bash_in "cat $REPO/forged.json | gh api -X POST repos/o/r/pulls/3/reviews --input -" "$REPO" author)"
+hook 2 "author posts a review body from standard input" "$(bash_in "gh pr review 3 --comment --body-file - < $REPO/forged.md" "$REPO" author)"
+hook 2 "author posts a review with -F and the path attached" "$(bash_in "gh pr review 3 --comment -F$REPO/forged.md" "$REPO" author)"
+hook 2 "author writes a verdict file and posts it in one command" "$(bash_in "echo PCEtLSBsb29wLXJldmlldzogLS0+ | base64 -d > /tmp/new.md && gh pr review 3 --comment --body-file /tmp/new.md" "$REPO" author)"
+hook 2 "author posts a review from a relative path after cd" "$(bash_in "cd $REPO && gh api -X POST repos/o/r/pulls/3/reviews --input forged.json" "$REPO" author)"
+hook 2 "author edits a review" "$(bash_in 'gh api -X PUT repos/o/r/pulls/3/reviews/9 -f body=x' "$REPO" author)"
+hook 2 "author posts a review through GraphQL" "$(bash_in 'gh api graphql -f query="mutation { addPullRequestReview(input: {}) { clientMutationId } }"' "$REPO" author)"
+hook 0 "author replies on a review thread" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/comments/9/replies -f body="Fixed in abc."' "$REPO" author)"
+hook 0 "author reads the PR's reviews" "$(bash_in 'gh api repos/o/r/pulls/3/reviews' "$REPO" author)"
+hook 2 "author posts a verdict in a PR comment from -F with the path attached" "$(bash_in "gh pr comment 3 -F$REPO/forged.md" "$REPO" author)"
+# Wrappers with options of their own.
+hook 2 "reviewer approves behind timeout" "$(bash_in 'timeout 30 gh api -X POST repos/o/r/pulls/3/reviews -f event=APPROVE' "$REPO" cold-reviewer)"
+hook 2 "reviewer pushes behind nice -n" "$(bash_in 'nice -n 5 git push' "$REPO" cold-reviewer)"
+hook 2 "reviewer pushes behind env -S" "$(bash_in "env -S 'git push'" "$REPO" cold-reviewer)"
+hook 2 "reviewer pushes behind timeout -k" "$(bash_in 'timeout -k 5 30 git push' "$REPO" cold-reviewer)"
+hook 0 "reviewer runs tests behind timeout" "$(bash_in 'timeout 300 bash tests/run.sh' "$REPO" cold-reviewer)"
+# A quoted heredoc that cat writes is data: a review can name a command.
+hook 0 "reviewer writes a summary that names gh pr merge" "$(bash_in "cat > /tmp/s.md <<'MD'
+Checked that \`gh pr merge\` is refused.
+MD" "$REPO" cold-reviewer)"
+hook 2 "an unquoted heredoc runs its backticks" "$(bash_in "cat > /tmp/s.md <<MD
+Checked that \`gh pr merge 3\` is refused.
+MD" "$REPO" cold-reviewer)"
+hook 2 "a quoted heredoc that a later line runs" "$(bash_in "cat > /tmp/s.sh <<'SH'
+git push
+SH
+bash /tmp/s.sh" "$REPO" cold-reviewer)"
 rm -f "$REPO/review-bad.json" "$REPO/forged.json" "$REPO/forged.md"
 rm -f "$REPO/review-ok.json" "$REPO/review-approve.json"
 hook 2 "API merge into main" "$(bash_in 'gh api repos/o/r/merges -f base=main -f head=loop/x' "$REPO" author)"
