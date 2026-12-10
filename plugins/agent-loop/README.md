@@ -118,7 +118,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 1. Hard stops on risky commands
 
-**Rule.** Deny, and tell the agent to ask the human, before: force-pushing to main or any branch without the loop's prefix (`--force-with-lease` on the task's own `loop/` branch is fine); changing a branch ref through the repo host's API, or writing a file through it without naming a branch other than main; running the deploy commands named in `GOAL.md`; reading or writing credential files (`.env*`, keys, `~/.ssh`, cloud and registry credentials); migrating a real database; changing CI config, branch protection, hook or harness settings, or `.loop/settings.md` outside intake; anything under **Ask first** in `GOAL.md` that a command pattern can express.
+**Rule.** Deny, and tell the agent to ask the human, before: force-pushing to main or any branch without the loop's prefix (`--force-with-lease` on the task's own `loop/` branch is fine); changing a branch ref through `gh api` (REST ref writes or GraphQL ref mutations), or writing a file through it without naming a branch other than main (file and branch tools of an MCP server are not covered); running the deploy commands named in `GOAL.md`; reading or writing credential files (`.env*`, keys, `~/.ssh`, cloud and registry credentials); migrating a real database; changing CI config, branch protection, hook or harness settings, or `.loop/settings.md` outside intake; anything under **Ask first** in `GOAL.md` that a command pattern can express.
 
 **Script.** `harness/hard-stops.sh`, reading the deny patterns from `<run-dir>/GOAL.md`.
 

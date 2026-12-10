@@ -168,6 +168,12 @@ hook 0 "API file write to the media branch" "$(bash_in 'gh api -X PUT repos/o/r/
 hook 0 "API file read" "$(bash_in 'gh api repos/o/r/contents/README.md' "$REPO" author)"
 hook 2 "API branch delete" "$(bash_in 'gh api -X DELETE repos/o/r/git/refs/heads/loop-media' "$REPO" author)"
 hook 2 "API branch move" "$(bash_in 'gh api repos/o/r/git/refs/heads/main -f sha=abc -F force=true' "$REPO" author)"
+hook 2 "API branch delete, -X joined" "$(bash_in 'gh api -XDELETE repos/o/r/git/refs/heads/loop-media' "$REPO" author)"
+hook 0 "thread reply that quotes a contents path" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -f body="see repos/o/r/contents/a and repos/o/r/git/refs"' "$REPO" author)"
+hook 2 "API file write with --input" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png --input body.json' "$REPO" author)"
+hook 0 "API file write with the content from a file" "$(bash_in 'gh api -X PUT repos/o/r/contents/abc-12/a.png -f message=x -F content=@a.b64 -f branch=loop-media' "$REPO" author)"
+hook 2 "GraphQL commit on a branch" "$(bash_in 'gh api graphql -f query="mutation { createCommitOnBranch(input: {}) { commit { oid } } }"' "$REPO" author)"
+hook 0 "reviewer posts a review with --input" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input review.json' "$REPO" cold-reviewer)"
 
 # --- other tools' input shapes -------------------------------------------------------------------
 
