@@ -234,6 +234,9 @@ split_words() {
           continue
         }
         if (c == "`") bt = !bt
+        # $$ is the process id of the shell, so a quote after it opens a plain
+        # single-quoted string, not a $'"'"'...'"'"' one.
+        if (c == "$" && substr(text, i + 1, 1) == "$") { w = w "$$"; inword = 1; i++; continue }
         if (c == "$" && substr(text, i + 1, 1) == "'"'"'") { q = "A"; inword = 1; i++; continue }
         if (c == "'"'"'" || c == "\"") { q = c; inword = 1; continue }
         if (c == " " || c == "\t") { flush(); continue }
@@ -400,14 +403,19 @@ $tok" ;;
         next=""
       else
         val="" ftype=""
+        # gh takes grouped short flags, such as -iX PUT, and -X=PUT; -i is
+        # its only short flag that takes no value, so drop it from a group.
+        case "$tok" in
+          -i?*) t=${tok#-}; while [ "${t#i}" != "$t" ]; do t=${t#i}; done; tok=-$t ;;
+        esac
         case "$tok" in
           -X|--method) next=method; continue ;;
           --method=*) method=${tok#--method=}; continue ;;
-          -X?*) method=${tok#-X}; continue ;;
+          -X?*) method=${tok#-X}; method=${method#=}; continue ;;
           -F|--field) fields=1; next=field; continue ;;
           -f|--raw-field) fields=1; next=rawfield; continue ;;
-          -F?*) fields=1; ftype=F; val=${tok#-F} ;;
-          -f?*) fields=1; ftype=f; val=${tok#-f} ;;
+          -F?*) fields=1; ftype=F; val=${tok#-F}; val=${val#=} ;;
+          -f?*) fields=1; ftype=f; val=${tok#-f}; val=${val#=} ;;
           --field=*) fields=1; ftype=F; val=${tok#--field=} ;;
           --raw-field=*) fields=1; ftype=f; val=${tok#--raw-field=} ;;
           --input) input=1; next=input; continue ;;

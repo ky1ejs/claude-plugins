@@ -364,6 +364,11 @@ $(printf '\t')MD" "$REPO" cold-reviewer)"
 hook 2 "env -S with an attached push" "$(bash_in "env -S'git push origin main'" "$REPO" author)"
 hook 2 "env -S with an attached admin merge" "$(bash_in "env -S'gh pr merge 3 --admin'" "$REPO" author)"
 hook 2 "reviewer approves behind env -S attached" "$(bash_in "env -S'gh pr review 3 --approve'" "$REPO" cold-reviewer)"
+# Round 9: $$ before a quote, and gh api's grouped and = short flags.
+hook 2 "a quote after \$\$ hides no push" "$(bash_in "echo \$\$'\\'; git push origin main #'" "$REPO" author)"
+hook 2 "a quote after \$\$ hides no approval" "$(bash_in "echo \$\$'\\'; gh pr review 3 --approve #'" "$REPO" cold-reviewer)"
+hook 2 "author posts a review with -X=POST from stdin" "$(bash_in "gh api -X=POST repos/o/r/pulls/3/reviews --input -" "$REPO" author)"
+hook 2 "author posts a review with -iX POST from stdin" "$(bash_in "gh api -iX POST repos/o/r/pulls/3/reviews --input -" "$REPO" author)"
 # Wrappers' long options with separate values, and env's split string.
 hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes behind nice --adjustment" "$(bash_in 'nice --adjustment 5 git push' "$REPO" cold-reviewer)"
@@ -555,6 +560,10 @@ out=$(bash_in 'gh pr merge 7 --squash' | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-s
 if [ "$code" = 0 ]; then ok; else bad "hook: merge allowed when gate passes (exit $code)" "$out"; fi
 out=$(bash_in 'gh api -X PUT repos/o/r/pulls/7/merge' "$REPO" cold-reviewer | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" 2>&1); code=$?
 if [ "$code" = 2 ]; then ok; else bad "hook: reviewer's REST merge refused though the gate passes (exit $code)" "$out"; fi
+for m in '-X=PUT' '-iX PUT' '-iXPUT'; do
+  out=$(bash_in "gh api $m repos/o/r/pulls/7/merge" "$REPO" cold-reviewer | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" 2>&1); code=$?
+  if [ "$code" = 2 ]; then ok; else bad "hook: reviewer's REST merge with $m refused (exit $code)" "$out"; fi
+done
 echo 1 > "$FAKE/threads"
 out=$(bash_in 'gh pr merge 7 --squash' | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" 2>&1); code=$?
 if [ "$code" = 2 ]; then ok; else bad "hook: merge refused when gate fails (exit $code)" "$out"; fi
