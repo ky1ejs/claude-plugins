@@ -129,7 +129,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 2. Merge gate
 
-**Rule.** Merge only when, checked just before the merge: the branch is rebased on current main and CI passed on that commit; main itself is green; the latest review's `loop-review` line exists and shows 0 blocking; every review comment has a reply with a fix commit or a follow-up task ID, and every thread is resolved; each follow-up task named exists in the tracker, linked to this task; the PR's head branch is the one the parent recorded on the task; the acceptance checks pass. The author's status in the tracker counts for none of these. Merge one PR at a time.
+**Rule.** Merge only when, checked just before the merge: the branch is rebased on current main and CI passed on that commit; main itself is green, unless this is the `main-fix` PR and every check failing on main passed on it; the latest review's `loop-review` line exists and shows 0 blocking; every review comment has a reply with a fix commit or a follow-up task ID, and every thread is resolved; each follow-up task named exists in the tracker, linked to this task; the PR's head branch is the one the parent recorded on the task; the acceptance checks pass. The author's status in the tracker counts for none of these. Merge one PR at a time.
 
 **Script.** `harness/merge-gate.sh <pr>`, called by a pre-tool hook matching the merge command (`gh pr merge`) and the repo host's MCP merge tool.
 
@@ -178,9 +178,9 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 7. Parallel task limit
 
-**Rule.** At most 3 tasks in flight (from `GOAL.md`), plus the task that fixes a red main, which never waits for a slot.
+**Rule.** At most 3 tasks in flight (from `GOAL.md`), plus the task with the `main-fix` label, which fixes a red main and never waits for a slot.
 
-- **Claude Code:** the subagent gate from rule 6, once built, would count the goal's tasks that have an author `owner` in their loop state and deny a new author past the limit, except on the main-fix task. Until then the limit rests on LOOP.md step 5.
+- **Claude Code:** the subagent gate from rule 6, once built, would count the goal's tasks that have an author `owner` in their loop state and deny a new author past the limit, except on a task with the `main-fix` label. Until then the limit rests on LOOP.md step 5.
 - **Codex:** `agents.max_concurrent_threads_per_session` is a native cap, but it counts every subagent, reviewers included, so set it to cover authors plus reviewers.
 - **Cursor:** a `subagentStart` gate, as for Claude Code, also planned.
 

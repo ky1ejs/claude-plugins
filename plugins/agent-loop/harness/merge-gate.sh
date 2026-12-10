@@ -5,7 +5,9 @@
 #   - its branch has every commit on the base branch (rebased on current main)
 #   - every check on its head commit passed, and there is at least one
 #     (unless GOAL.md says "- require-ci: no")
-#   - the base branch's latest commit has no failed checks
+#   - the base branch's latest commit has no failed checks, unless the PR is
+#     the fix for a red main: it carries the main-fix label and every check
+#     failing on main has passed on the PR's head (LOOP.md: Watching main)
 #   - the latest review's loop-review line says "ok to merge" with 0 blocking,
 #     and covers the PR's current changes (review-verdict.sh)
 #   - no review thread is unresolved
@@ -47,7 +49,7 @@ pr_args=()
 [ "$PR" = CURRENT ] || pr_args+=("$PR")
 [ -z "$REPO_ARG" ] || pr_args+=(--repo "$REPO_ARG")
 
-if ! info=$(gh pr view ${pr_args[@]+"${pr_args[@]}"} --json number,url,isDraft,state,baseRefName,headRefOid,statusCheckRollup 2>&1); then
+if ! info=$(gh pr view ${pr_args[@]+"${pr_args[@]}"} --json number,url,isDraft,state,baseRefName,headRefOid,statusCheckRollup,labels 2>&1); then
   echo "- Couldn't read PR $PR: $info" >&2
   exit 1
 fi
@@ -94,16 +96,36 @@ $checks
 CHECKS_EOF
 fi
 
-# Main itself is green.
+# Main itself is green, or this PR is the fix for it: labelled main-fix, with
+# every check that fails on main passing on the PR's head.
+main_fix=$(printf '%s' "$info" | jq -r '[(.labels // [])[].name] | index("main-fix") != null')
+passed_on_pr=$(printf '%s' "$checks" | awk -F'\t' '$2 == "SUCCESS" { print $1 }')
 if main_bad=$(api "repos/$repo/commits/$base/check-runs?per_page=100" --jq '
     [.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name] | join(", ")' 2>/dev/null); then
-  [ -z "$main_bad" ] || fail "$base is red: $main_bad. Fix main first (LOOP.md: Watching main)."
+  if [ -n "$main_bad" ]; then
+    if [ "$main_fix" = true ]; then
+      not_fixed=""
+      while IFS= read -r bad_check; do
+        [ -n "$bad_check" ] || continue
+        printf '%s\n' "$passed_on_pr" | grep -qxF -- "$bad_check" || not_fixed="$not_fixed${not_fixed:+, }$bad_check"
+      done <<MAIN_EOF
+$(printf '%s' "$main_bad" | sed 's/, /\n/g')
+MAIN_EOF
+      [ -z "$not_fixed" ] || fail "$base is red, and this main-fix PR hasn't passed: $not_fixed."
+    else
+      fail "$base is red: $main_bad. Fix main first (LOOP.md: Watching main)."
+    fi
+  fi
 else
   fail "Couldn't read $base's checks."
 fi
 main_state=$(api "repos/$repo/commits/$base/status" --jq '.state' 2>/dev/null)
 case "$main_state" in
-  failure|error) fail "$base's commit status is $main_state." ;;
+  failure|error)
+    # A main-fix PR passes here only if its own checks ran and all passed (above).
+    if [ "$main_fix" != true ] || [ -z "$checks" ]; then
+      fail "$base's commit status is $main_state."
+    fi ;;
 esac
 
 # The cold review's verdict.
