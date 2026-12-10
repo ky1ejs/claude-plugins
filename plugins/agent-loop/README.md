@@ -77,7 +77,7 @@ Hooks only bind the agents that load them. The repo host binds everyone, so set 
 | # | Rule | Built here |
 |---|---|---|
 | 1 | Hard stops on risky commands | `hard-stops.sh`: pushes to main, force-pushes off the loop prefix, branch deletes, credential files, CI and hook settings, the run's own settings, `- deny:` patterns from `GOAL.md` |
-| 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge` (with `-R` respected), `gh api …/pulls/N/merge` and MCP merge tools. GraphQL merge mutations and auto-merge are refused outright. Follow-up tasks and acceptance checks stay with the agent |
+| 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge` (with `-R` respected), `gh api …/pulls/N/merge` and MCP merge tools. GraphQL merge mutations and auto-merge are refused outright. Follow-up tasks, acceptance checks and the PR's head branch matching the one recorded on the task stay with the agent |
 | 3 | Parsed review verdict | `review-verdict.sh`, and the CI template for the repo host |
 | 9 | Ask before a merge that deploys | in `merge-gate.sh` |
 | 10 | Reviewer is read-only | Claude Code agent without edit tools, plus the hook on any agent whose type names the cold reviewer |
@@ -109,7 +109,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 | 5 | Turn or budget limit | LOOP.md: Starting a run; GOAL.template.md: Run | Flag + stop hook | Token budget + stop hook | Stop hook | No |
 | 6 | Failure and review-cycle limits | LOOP.md: steps 6, 8, When to stop; GOAL.template.md: Limits | Hook (planned) | Unverified | Hook (planned) | No |
 | 7 | Parallel task limit | LOOP.md step 5; GOAL.template.md: Limits | Hook (planned) | Setting (coarse) | Hook (planned) | No |
-| 8 | Model tier and escalation | LOOP.md step 6; GOAL.template.md: Models | Pinned agents; hook planned | Pinned agents | Pinned agents; hook planned | No |
+| 8 | Model tier and escalation | LOOP.md step 6; GOAL.template.md: Models | Pinned agents (reviewer only so far); hook planned | Pinned agents (none shipped) | Pinned agents (none shipped); hook planned | No |
 | 9 | Ask before a merge that deploys | LOOP.md: When to ask; GOAL.template.md: Repo | Merge gate | Merge gate | Merge gate | Environment approval |
 | 10 | Reviewer is read-only | REVIEW.md: Rules | Agent tools + hook | Unverified | `readonly` agent | Comment-only identity |
 | 11 | Author stays on its own branch, starts no subagents | LOOP.md step 6 | Hook + tool list | Hook; depth unverified | Hook; one nesting level | Partial |
@@ -188,7 +188,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Rule.** Small tasks get the fast tier, large tasks and every review the strong tier. No router model. A fast-tier task moves to the strong tier when CI fails twice or blocking findings remain after its first review cycle.
 
-- **All three agents:** define the authors and the reviewer as subagents with a pinned model (`model` in Claude Code and Cursor agent frontmatter, in Codex's agent TOML). Picking the right agent is then a name, not a model choice.
+- **All three agents:** define the authors and the reviewer as subagents with a pinned model (`model` in Claude Code and Cursor agent frontmatter, in Codex's agent TOML). Picking the right agent is then a name, not a model choice. Only the Claude Code reviewer agent ships so far; author agents for each tier are planned.
 - **Claude Code:** the `Agent` tool input includes `model`, so the subagent gate can check it against the task's size and escalation state. A permission rule like `Agent(model:opus)` can also gate it.
 - **Cursor:** `subagentStart` gate, if its input names the agent (not checked).
 - **Codex:** pinned agents only; a gate on the start is unverified.
