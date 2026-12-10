@@ -22,7 +22,7 @@ set -euo pipefail
 #   }
 #
 # The annotatedDiff exists so the reviewer can anchor comments to exact line
-# numbers. Only lines shown in the diff are commentable on GitHub — post-review.sh
+# numbers. Only lines shown in the diff are commentable on GitHub — build-review.sh
 # enforces that, but reading the right number up front avoids dropped comments.
 #
 # Requires: gh (authenticated), jq, awk
@@ -49,12 +49,14 @@ command -v gh >/dev/null 2>&1 || die "gh CLI is not installed"
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 command -v awk >/dev/null 2>&1 || die "awk is not installed"
 [[ -f "$AWK_LIB" ]] || die "missing helper: $AWK_LIB"
-gh auth status --hostname "$HOST" >/dev/null 2>&1 || die "gh is not authenticated for $HOST (run 'gh auth login --hostname $HOST')"
 
 api() { gh api --hostname "$HOST" "$@"; }
 
 # --- PR metadata ---
-pr_json=$(api "repos/$OWNER/$REPO/pulls/$NUM") || die "could not fetch PR #$NUM from $OWNER/$REPO"
+# No `gh auth status` check: it can report "not signed in" where a token in
+# the environment works. The first call's failure says enough.
+pr_json=$(api "repos/$OWNER/$REPO/pulls/$NUM") \
+  || die "could not fetch PR #$NUM from $OWNER/$REPO on $HOST. If gh isn't signed in there, run 'gh auth login --hostname $HOST'."
 
 pr_meta=$(echo "$pr_json" | jq \
   --arg host "$HOST" --arg owner "$OWNER" --arg repo "$REPO" '{
@@ -80,13 +82,19 @@ files_json=$(api --paginate "repos/$OWNER/$REPO/pulls/$NUM/files" | jq -s 'add /
 ]')
 
 # --- Diff (raw), then an annotated copy with line-number gutter ---
-diff_text=$(api "repos/$OWNER/$REPO/pulls/$NUM" -H "Accept: application/vnd.github.v3.diff") \
+# Each piece goes to jq from a file, not as an argument: Linux caps one
+# argument at 128 KB, and a large PR's diff is bigger than that.
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+api "repos/$OWNER/$REPO/pulls/$NUM" -H "Accept: application/vnd.github.v3.diff" >"$TMP/diff" \
   || die "could not fetch diff for PR #$NUM"
-annotated=$(printf '%s\n' "$diff_text" | awk -v MODE=annotate -f "$AWK_LIB")
+LC_ALL=C awk -v MODE=annotate -f "$AWK_LIB" "$TMP/diff" >"$TMP/annotated"
+printf '%s' "$pr_meta" >"$TMP/pr.json"
+printf '%s' "$files_json" >"$TMP/files.json"
 
 jq -n \
-  --argjson pr "$pr_meta" \
-  --argjson files "$files_json" \
-  --arg diff "$diff_text" \
-  --arg annotatedDiff "$annotated" \
-  '{ pr: $pr, files: $files, diff: $diff, annotatedDiff: $annotatedDiff }'
+  --slurpfile pr "$TMP/pr.json" \
+  --slurpfile files "$TMP/files.json" \
+  --rawfile diff "$TMP/diff" \
+  --rawfile annotatedDiff "$TMP/annotated" \
+  '{ pr: $pr[0], files: $files[0], diff: $diff, annotatedDiff: $annotatedDiff }'

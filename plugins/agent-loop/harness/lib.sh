@@ -98,6 +98,12 @@ al_settings() {
 }
 
 al_add_reason() {
+  # The same reason once, though more than one check may find it.
+  case "
+$AL_REASONS
+" in *"
+- $1
+"*) return 0 ;; esac
   if [ -z "$AL_REASONS" ]; then
     AL_REASONS="- $1"
   else
@@ -130,4 +136,14 @@ al_finish() {
     al_deny "$AL_REASONS"
   fi
   al_allow
+}
+
+# The hook's check time limit in seconds: 60, or AL_HOOK_TIME_LIMIT when it
+# is a smaller whole number. The variable can lower the limit, never raise it.
+al_time_limit() {
+  local v=${AL_HOOK_TIME_LIMIT:-}
+  case "$v" in
+    ''|*[!0-9]*) echo 60; return ;;
+  esac
+  if [ "${#v}" -le 2 ] && [ "$v" -lt 60 ]; then echo "$v"; else echo 60; fi
 }

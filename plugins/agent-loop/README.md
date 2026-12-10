@@ -22,8 +22,6 @@ agent-loop/
       linear.md
       jira.md
       asana.md
-    cold-review/SKILL.md
-    cold-review/REVIEW.md            the cold reviewer's brief
   harness/                           enforcement scripts every tool's hooks call
     lib.sh
     hard-stops.sh                    pre-tool hook: hard stops, reviewer limits, merge gate
@@ -33,7 +31,6 @@ agent-loop/
     tests/run.sh
   hooks/hooks.json                   hook wiring for Claude Code and Codex
   cursor/hooks.json                  hook wiring for Cursor
-  claude/agents/cold-reviewer.md     Claude Code reviewer agent: strong model, no edit tools
   claude/commands/loop-start.md      Claude Code start command
   templates/ci/loop-review.yml       repo-host check that parses the review verdict
 ```
@@ -45,6 +42,8 @@ A **decision** is the loop's one way to get something from you: a choice the goa
 How a tracker holds the loop (goal, tasks, decisions, links, statuses, loop state, comments, assignment) differs a lot between tools. `LOOP.md` keeps the conventions generic, and the parent reads one guide from `skills/agent-loop/trackers/` once the settings name the tool, and passes it to each author for its own task writes, so a run on Orca never loads the Jira guide. Each guide marks what was checked against the tool's API and what wasn't.
 
 ## Requirements
+
+The [`cold-review`](../cold-review/README.md) plugin, installed beside this one: its skill is the reviewer's brief, and it ships the Claude Code reviewer agent. The manifests declare no dependency on it, since whether each client reads one isn't checked, so install both; the loop stops before intake if the `cold-review` skill is missing.
 
 `git`, `gh` signed in to the repo host, and `jq`. The scripts run on bash 3.2 or later, so macOS's own bash works. While a run is active and `jq` is missing, the hook blocks every step rather than let one through unchecked.
 
@@ -99,7 +98,7 @@ When you upgrade from 0.1.0, copy `templates/ci/loop-review.yml` into the repo a
 | 12 | Only remove the loop's own worktrees | in `hard-stops.sh` |
 | 4 to 8, 11 | Done check, limits, model tier, author's own branch | Planned: a stop hook on `loop-status.sh` and a subagent gate. Until then the skills carry them. The hook already keeps pushes on the loop prefix, but not on the author's own branch |
 
-Shell checks split the command into words the way the shell would, through quotes, `&&`, `;`, `&`, pipes, subshells, `bash -c`, `eval` and wrappers such as `sudo` and `env`, and follow `cd` and `git -C` to find which branch a push comes from. A push from a folder the hook can't resolve is refused. They still catch an agent's ordinary commands, not a determined bypass such as a script that pushes for it, which is why the repo host's ruleset matters.
+Shell checks split the command into words the way the shell would, through quotes, `&&`, `;`, `&`, pipes, subshells, loops and `if`s, `bash -c`, `eval` and wrappers such as `sudo`, `env`, `timeout` and `nice` with their own options (each place the wrapped command could start is checked, a command with more than 8 option values before it, counted through any chained wrappers, is refused so the check stays fast, and `env -S` is read as a command line), and follow `cd` and `git -C` to find which branch a push comes from. The words are read twice, once with a `#` that starts a word read as a comment, so a quote inside a comment opens nothing, and once with `#` read as a plain character, since inside backticks or `(( ))` it isn't always a comment. Either reading can refuse. The body of a heredoc that `cat` writes to a file is data, not commands, in one plain shape only: the command's first line is `cat > <plain path> <<'X'` (or `<<"X"` or `<<\X`) and nothing follows the closing delimiter. So a review that names `gh pr merge` in backticks is not refused, and the hook never has to guess at the shell's quoting. Any other heredoc is checked whole. A push from a folder the hook can't resolve is refused. A command that takes the hook more than 60 seconds to check is refused, and asks to be split (`AL_HOOK_TIME_LIMIT` can lower that limit, never raise it). They still catch an agent's ordinary commands, not a determined bypass such as a script that pushes for it, which is why the repo host's ruleset matters.
 
 ## Testing
 
@@ -119,14 +118,14 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 |---|---|---|---|---|---|---|
 | 1 | Hard stops on risky commands | LOOP.md: Hard stops, When to ask | Hook | Hook + rules file | Hook | Partial |
 | 2 | Merge gate | LOOP.md: step 9, Watching main | Hook | Hook | Hook | Strongest |
-| 3 | Parsed review verdict | LOOP.md step 7; REVIEW.md: Summary comment | Script | Script | Script | Required check |
+| 3 | Parsed review verdict | LOOP.md step 7; cold-review's REVIEW.md: Summary | Script | Script | Script | Required check |
 | 4 | Done check, keep going | LOOP.md: Starting a run, When to stop | Stop hook or `/goal` | Stop hook or `/goal` | Stop hook | No |
 | 5 | Turn or budget limit | LOOP.md: Starting a run; GOAL.template.md: Run | Flag + stop hook | Token budget + stop hook | Stop hook | No |
 | 6 | Failure and review-cycle limits | LOOP.md: steps 6, 8, When to stop; GOAL.template.md: Limits | Hook (planned) | Unverified | Hook (planned) | No |
 | 7 | Parallel task limit | LOOP.md step 5; GOAL.template.md: Limits | Hook (planned) | Setting (coarse) | Hook (planned) | No |
 | 8 | Model tier and escalation | LOOP.md step 6; GOAL.template.md: Models | Pinned agents (reviewer only so far); hook planned | Pinned agents (none shipped) | Pinned agents (none shipped); hook planned | No |
 | 9 | Ask before a merge that deploys | LOOP.md: When to ask; GOAL.template.md: Repo | Merge gate | Merge gate | Merge gate | Environment approval |
-| 10 | Reviewer is read-only | REVIEW.md: Rules | Agent tools + hook | Unverified | `readonly` agent | Comment-only identity |
+| 10 | Reviewer is read-only | cold-review's REVIEW.md: Rules | Agent tools + hook | Unverified | `readonly` agent | Comment-only identity |
 | 11 | Author stays on its own branch, starts no subagents | LOOP.md step 6 | Hook + tool list | Hook; depth unverified | Hook; one nesting level | Partial |
 | 12 | Only remove the loop's own worktrees | LOOP.md: Worktrees | Hook | Hook | Hook | No |
 | 13 | Hooks cover subagents too | LOOP.md: Hard stops | Yes | Unverified | Unverified | n/a |
@@ -137,7 +136,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Script.** `harness/hard-stops.sh`, reading the deny patterns from `<run-dir>/GOAL.md`.
 
-- **Claude Code:** `PreToolUse` command hook on `Bash`, `Write`, `Edit` and `Read`, exit 2 to deny. Permission deny rules such as `Bash(git push --force *)` add a second layer but miss variants like `git -C . push`, and plugins can't ship them (as far as the docs show), so the hook is the real boundary.
+- **Claude Code:** `PreToolUse` command hook on `Bash`, `Write`, `Edit` and `Read`, exit 2 to deny. The hook command turns any other non-zero exit, such as a crash, into 2, since Claude Code lets a step through on other exits. Permission deny rules such as `Bash(git push --force *)` add a second layer but miss variants like `git -C . push`, and plugins can't ship them (as far as the docs show), so the hook is the real boundary.
 - **Codex:** runs only once the plugin is installed manually in the desktop app and you've trusted its hooks. `PreToolUse` hook on shell, `apply_patch`, `Edit`, `Write` and MCP tools, exit 2 or `permissionDecision: "deny"`. Hosted tools such as web search aren't covered, and Codex's docs call hooks "a guardrail, not a complete enforcement boundary". Back it with a rules file (`prefix_rule(..., decision="forbidden")` in `.codex/rules/`) and `workspace-write` sandboxing, which already makes `.git` and `.codex` read-only.
 - **Cursor:** `beforeShellExecution` and `preToolUse` for commands and writes, `beforeReadFile` for credential reads, with `failClosed: true`.
 - **Repo host:** a ruleset that blocks force-pushes to main, and protected environments with required reviewers for deploys. These cover the worst cases even with no agent hook installed.
@@ -157,7 +156,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Script.** `harness/review-verdict.sh <pr> [dir] [owner/repo]`, used by the merge gate and the done check. With `- reviewer-login: <login>` in `GOAL.md`, only that account's reviews count.
 
-- **All three agents:** called from the merge-gate hook. The hook also refuses a `loop-review` line from any named agent but the cold reviewer.
+- **All three agents:** called from the merge-gate hook. The hook also refuses a `loop-review` line from any named agent but the cold reviewer, and refuses to let any named agent but the cold reviewer post or edit a PR review at all (`gh pr review`, `gh api` writes to `pulls/<n>/reviews`, GraphQL review mutations), since a review's body can reach `gh` in ways the hook can't read. Other agents reply on review threads instead.
 - **Repo host:** `templates/ci/loop-review.yml` runs on PR and review events, parses the latest review's line and sets a `loop-review` status: failing when blocking > 0, the line is missing, or the review was on different changes. Set the repo variable `LOOP_REVIEWER_LOGIN` to limit it to one account. Make it a required check in the ruleset.
 - **Limit:** if the author and the reviewer post as the same account, the host can't tell their reviews apart, so only the hook stands between an author and a forged verdict. Give the reviewer its own account and set `reviewer-login` for the strong version.
 
@@ -203,7 +202,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Rule.** Small tasks get the fast tier, large tasks and every review the strong tier. No router model. A fast-tier task moves to the strong tier when CI fails twice or blocking findings remain after its first review cycle.
 
-- **All three agents:** define the authors and the reviewer as subagents with a pinned model (`model` in Claude Code and Cursor agent frontmatter, in Codex's agent TOML). Picking the right agent is then a name, not a model choice. Only the Claude Code reviewer agent ships so far; author agents for each tier are planned.
+- **All three agents:** define the authors and the reviewer as subagents with a pinned model (`model` in Claude Code and Cursor agent frontmatter, in Codex's agent TOML). Picking the right agent is then a name, not a model choice. Only the Claude Code reviewer agent ships so far, in the `cold-review` plugin; author agents for each tier are planned.
 - **Claude Code:** the `Agent` tool input includes `model`, so the subagent gate can check it against the task's size and escalation state. A permission rule like `Agent(model:opus)` can also gate it.
 - **Cursor:** `subagentStart` gate, if its input names the agent (not checked).
 - **Codex:** pinned agents only; a gate on the start is unverified.
@@ -220,7 +219,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Rule.** The cold reviewer comments only: no commits, approvals, merges or resolved threads. It never sees the author's brief, report or reasoning.
 
-- **Claude Code:** the reviewer agent's `disallowedTools` removes `Edit` and `Write`, and the hard-stop hook denies `git push`, `gh pr merge`, approvals and thread resolution when the hook input's `agent_type` is the reviewer. Isolation is native: a subagent starts with a fresh context.
+- **Claude Code:** the reviewer agent's `disallowedTools` (in the `cold-review` plugin) removes `Edit` and `Write`, and this plugin's hard-stop hook denies `git push`, `gh pr merge`, approvals and thread resolution when the hook input's `agent_type` is the reviewer. The hook reads a review's `--input` file before the command runs, so the reviewer must post it in a command of its own, and the file must be JSON. A `-F event=@file` value is read as the file's text, and `gh pr review` short flags with an `a` or `r` in them (`-a`, `-ab ok`, `-r=true`) are refused. Isolation is native: a subagent starts with a fresh context.
 - **Cursor:** `readonly: true` on the reviewer agent. Whether that blocks shell commands like `gh pr review --approve` isn't documented in what I read, so keep the hook too.
 - **Codex:** unverified whether a custom agent can be made read-only or whether hook input names the agent.
 - **Repo host:** run reviews under a bot identity whose token can comment but not push or merge.
