@@ -4,7 +4,7 @@ A **decision** is the loop's one way to get something from the human. Whatever t
 
 This file defines a decision once, for any tracker. The tracker guide for your tool (`trackers/<tool>.md`, beside this file) says which item, field, link and status each part becomes. Without a guide, use the fallbacks under "Tracker conventions" in `LOOP.md`.
 
-Only the parent raises, records and closes decisions. An author that needs something reports itself stuck (`LOOP.md` step 6) and the parent turns that into a decision.
+Only the parent raises, records and closes decisions. An author that needs something reports itself stuck (`LOOP.md` step 6) and the parent turns that into a decision. The one exception comes before intake, when there is no tracker to raise a decision in: a missing `cold-review` plugin (`LOOP.md`, "Starting a run") is asked of the human directly.
 
 ## What a decision holds
 
