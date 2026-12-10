@@ -462,7 +462,7 @@ check_reviewer_git() {
     case "$a" in
       # git takes any unique start of a long option, so most of these match
       # prefixes. Diff commands take --output only in full.
-      --output|--output=*|--up*|--exe|--exe=*|--exec*|-O*|--op*|--ext-*|--textc*|--set-u*)
+      --output|--output=*|--up*|--exe|--exe=*|--exec*|-O*|-[!-]*O*|--op*|--ext-*|--textc*|--set-u*)
         al_add_reason "The cold reviewer only comments: git $sub $a can write a file or run a command."
         return ;;
     esac
@@ -916,33 +916,6 @@ EOF2
       al_add_reason "Only the cold reviewer posts or edits a PR review during a loop."
     fi
   fi
-  # Only the cold reviewer posts a verdict, and the command text isn't the only
-  # way a body reaches gh: read the files it posts too (gh api --input or
-  # -F x=@file, gh pr/issue --body-file or -F).
-  if [ -n "$AGENT_TYPE" ] && [ "$IS_REVIEWER" = 0 ]; then
-    local bodies="${files:-}" want=0 b
-    case "${1:-}" in pr|issue) want=1 ;; esac
-    for tok in "$@"; do
-      if [ "$want" = 2 ]; then bodies="$bodies
-$tok"; want=1; continue; fi
-      case "$tok" in
-        --body-file|-F) [ "$want" = 1 ] && want=2 ;;
-        --body-file=*) bodies="$bodies
-${tok#--body-file=}" ;;
-        -F?*) [ "$want" = 1 ] && bodies="$bodies
-${tok#-F}" ;;
-      esac
-    done
-    while IFS= read -r b; do
-      [ -n "$b" ] && [ "$b" != - ] || continue
-      case "$b" in /*) ;; *) b="$CWD/$b" ;; esac
-      if [ -f "$b" ] && [ -r "$b" ] && grep -q 'loop-review:' "$b" 2>/dev/null; then
-        al_add_reason "Only the cold reviewer posts a loop-review verdict ($b holds one)."
-      fi
-    done <<EOF3
-$bodies
-EOF3
-  fi
 }
 
 # check_segment <depth> <word>...: the rules for one simple command. Reads and
@@ -1144,10 +1117,10 @@ check_segment() {
         local wbad="" wa wfirst=${2:-}
         for wa in "${@:2}"; do
           case "$cmd:$wa" in
-            curl:-o|curl:-O|curl:--output*|curl:--remote-name*|curl:--create-dirs) wbad=$wa ;;
+            curl:-o|curl:-O|curl:--output*|curl:--remote-name*|curl:--create-dirs|curl:--dump-header*|curl:--cookie-jar*|curl:--stderr*|curl:--trace*|curl:--libcurl*|curl:--etag-save*|curl:--hsts*|curl:--alt-svc*) wbad=$wa ;;
             curl:--*) ;;
-            curl:-[!-]*[oO]*) wbad=$wa ;;
-            sort:-o*|sort:--output*|sort:--o) wbad=$wa ;;
+            curl:-[oODc]*|curl:-[!-]*[oODc]*) wbad=$wa ;;
+            sort:-o*|sort:--o*) wbad=$wa ;;
             sort:--*) ;;
             sort:-[!-]*o*) wbad=$wa ;;
             awk:*inplace*|gawk:*inplace*) wbad=$wa ;;

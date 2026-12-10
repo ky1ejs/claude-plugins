@@ -86,6 +86,11 @@ echo '[{"path": "src/notifier.ts", "line": 23}]' >"$T/nobody.json"
 expect "stops on a finding with no body" "$(build "$T/nobody.json" "$T/nobody-review.json")" 1
 echo '[{"path": "src/notifier.ts", "line": 23, "side": "right", "body": "**blocking** · x"}]' >"$T/lower.json"
 expect "takes a lower-case side" "$(build "$T/lower.json" "$T/lower-review.json")" 0
+echo '[{"path": "src/notifier.ts", "line": 30, "start_line": "abc", "body": "x"}]' >"$T/badstart.json"
+expect "stops on a start_line that isn't a number" "$(build "$T/badstart.json" "$T/badstart-review.json")" 1
+expect "says why a start_line stops it" "$(grep -c 'numeric line and start_line' "$T/err")" 1
+: >"$T/empty.md"
+expect "stops on an empty summary" "$(bash "$BUILD" "$URL" "$T/findings.json" "$T/empty.md" "$T/empty-review.json" "$HEAD_SHA" >/dev/null 2>&1; echo $?)" 1
 expect "stops with no head commit" "$(bash "$BUILD" "$URL" "$T/findings.json" "$T/summary.md" "$T/nosha.json" >/dev/null 2>&1; echo $?)" 1
 expect "stops when the head moved" "$(build "$T/findings.json" "$T/moved.json" deadbeef)" 1
 expect "writes nothing when the head moved" "$(exists "$T/moved.json")" no

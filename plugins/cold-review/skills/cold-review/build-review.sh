@@ -53,6 +53,7 @@ EXPECTED_SHA="$5"
 
 [[ -f "$FINDINGS_FILE" ]] || die "findings file not found: $FINDINGS_FILE"
 [[ -f "$SUMMARY_FILE" ]]  || die "summary file not found: $SUMMARY_FILE"
+grep -q '[^[:space:]]' "$SUMMARY_FILE" || die "summary file is empty: GitHub needs a body for a COMMENT review"
 [[ -f "$AWK_LIB" ]]       || die "missing helper: $AWK_LIB"
 
 url_no_scheme="${PR_URL#*://}"
@@ -72,17 +73,24 @@ api() { gh api --hostname "$HOST" "$@"; }
 
 # Check the findings' shape first, so GitHub never rejects the whole review
 # for one bad finding: an array of objects, each with a path, a line, a
-# non-empty body and a side (if given) of LEFT or RIGHT in any case.
+# non-empty body and a side (if given) of LEFT or RIGHT in any case. A
+# multi-line comment's start_line is a number too (a range that doesn't fit
+# the diff is dropped below), and its start_side is LEFT or RIGHT.
 jq -e 'type == "array" and all(.[]; type == "object"
         and (.path | type == "string" and length > 0)
         and (.line | (type == "number") or (type == "string" and test("^[0-9]+$")))
         and (.body | type == "string" and length > 0)
-        and ((.side // "RIGHT") | type == "string" and (ascii_upcase == "LEFT" or ascii_upcase == "RIGHT")))' \
+        and ((.side // "RIGHT") | type == "string" and (ascii_upcase == "LEFT" or ascii_upcase == "RIGHT"))
+        and (if has("start_line") and .start_line != null then
+               (.start_line | (type == "number") or (type == "string" and test("^[0-9]+$")))
+             else true end)
+        and ((.start_side // "RIGHT") | type == "string" and (ascii_upcase == "LEFT" or ascii_upcase == "RIGHT")))' \
   "$FINDINGS_FILE" >/dev/null 2>&1 \
-  || die "findings must be a JSON array of {path, line, body, side?} with a non-empty body and a side of LEFT or RIGHT"
+  || die "findings must be a JSON array of {path, line, body, side?, start_line?, start_side?} with a non-empty body, a numeric line and start_line, and a side of LEFT or RIGHT"
 # Normalize findings: side upper case and RIGHT by default, line a number.
 findings=$(jq -e '[.[] | .side = ((.side // "RIGHT") | ascii_upcase) | .line = (.line|tonumber)
-                   | if .start_side then .start_side |= ascii_upcase else . end]' "$FINDINGS_FILE") \
+                   | if .start_side then .start_side |= ascii_upcase else . end
+                   | if .start_line != null then .start_line |= tonumber else del(.start_line) end]' "$FINDINGS_FILE") \
   || die "could not parse findings JSON (expected an array of {path,line,side?,body})"
 
 # Read the head before and after the diff, so the anchors and the pinned commit
