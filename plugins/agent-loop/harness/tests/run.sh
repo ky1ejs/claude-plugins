@@ -238,6 +238,9 @@ good_state; echo 2 > "$FAKE/threads"; gate 1 "unresolved threads"
 good_state; echo '[]' > "$FAKE/reviews.json"; gate 1 "no verdict"
 good_state; echo '[{"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 1, \"nonblocking\": 0} -->"}]' > "$FAKE/reviews.json"; gate 1 "blocking findings"
 good_state; echo '[{"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"ok\", \"blocking\": 0} -->"}]' > "$FAKE/reviews.json"; gate 1 "malformed verdict"
+good_state; echo '[{"id":104,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"ok\", \"blocking\": 0} -->"}]' > "$FAKE/reviews.json"
+out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1); code=$?
+if [ "$code" = 1 ] && printf '%s' "$out" | grep -q 'review_id 104'; then ok; else bad "review-verdict: a malformed line names its review_id (exit $code)" "$out"; fi
 # A verdict in a plain comment doesn't count: the gate reads reviews only.
 good_state; echo '[]' > "$FAKE/reviews.json"; jq '. + {comments:[{body:"<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 0} -->"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "verdict only in a comment"
 # A review on an older commit counts only if the PR's changes are the same.

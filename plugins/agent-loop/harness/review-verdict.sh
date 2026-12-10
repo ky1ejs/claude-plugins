@@ -5,7 +5,9 @@
 #   <!-- loop-review: {"verdict": "ok to merge", "blocking": 0, "nonblocking": 1} -->
 # (REVIEW.md: Summary comment). This script reads the PR's reviews, never its
 # plain comments, takes the newest review with such a line, and checks:
-#   - its shape. A missing or malformed line is "no verdict": exit 1.
+#   - its shape. A missing or malformed line is "no verdict": exit 1. For a
+#     malformed line, the message names the review's review_id, so the parent
+#     can still count it (LOOP.md: Limits).
 #   - its author, when GOAL.md names one with "- reviewer-login: <login>".
 #   - that it covers the PR as it is now: "current" is true when the review was
 #     on the head commit, or on a commit whose changes against the base branch
@@ -80,7 +82,7 @@ if ! verdict=$(printf '%s' "$line" | jq -ce '
       and (.blocking | type == "number" and . >= 0)
       and (.nonblocking | type == "number" and . >= 0))
     | {verdict, blocking, nonblocking}' 2>/dev/null) || [ -z "$verdict" ]; then
-  echo "review-verdict: PR $number's latest loop-review line won't parse: $line" >&2
+  echo "review-verdict: PR $number's latest loop-review line won't parse (review_id $(printf '%s' "$latest" | jq '.id')): $line" >&2
   exit 1
 fi
 
