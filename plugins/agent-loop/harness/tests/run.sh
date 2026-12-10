@@ -282,6 +282,8 @@ good_state; echo loop-review > "$FAKE/main-status"; jq '. + {labels:[{name:"main
 # A matrix job's name holds a comma; it must still match the PR's check.
 good_state; echo '{"check_runs":[{"name":"test (ubuntu-latest, 20)","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]} | .statusCheckRollup[0].name="test (ubuntu-latest, 20)"' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main red on a matrix job, main-fix PR passed it"
 good_state; echo 2 > "$FAKE/threads"; gate 1 "unresolved threads"
+good_state; printf '0\n0\n1\n' > "$FAKE/threads"; gate 1 "an unresolved thread on a later page"
+good_state; printf '0\nnull\n' > "$FAKE/threads"; gate 1 "a page of threads that won't read"
 good_state; echo '[]' > "$FAKE/reviews.json"; gate 1 "no verdict"
 good_state; echo '[{"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 1, \"nonblocking\": 0} -->"}]' > "$FAKE/reviews.json"; gate 1 "blocking findings"
 good_state; echo '[{"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"ok\", \"blocking\": 0} -->"}]' > "$FAKE/reviews.json"; gate 1 "malformed verdict"
@@ -363,6 +365,12 @@ rm -f "$REPO/approve.json"
 hook 0 "reviewer writes a review that quotes a deny pattern" "$(bash_in "cat > /tmp/review.json <<'JSON'
 {\"event\": \"COMMENT\", \"body\": \"This skips npm run deploy checks.\"}
 JSON" "$REPO" cold-reviewer)"
+hook 2 "an unquoted heredoc body meets the deny patterns" "$(bash_in "cat > /tmp/review.json <<JSON
+{\"body\": \"skips \\\`npm run deploy\\\` checks\"}
+JSON" "$REPO" cold-reviewer)"
+hook 0 "a backslash-quoted heredoc delimiter" "$(bash_in "cat > /tmp/note.md <<\\END
+npm run deploy is in the notes
+END" "$REPO" author)"
 hook 0 "a heredoc delimiter with a dash" "$(bash_in "cat > /tmp/note.md <<'END-NOTE'
 npm run deploy is in the notes
 END-NOTE" "$REPO" author)"

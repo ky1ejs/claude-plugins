@@ -142,16 +142,21 @@ else
   fail "$verdict"
 fi
 
-# Every thread resolved.
+# Every thread resolved, across every page of threads: one count per page,
+# summed. A failed or odd page leaves the count empty, so the gate refuses.
 # shellcheck disable=SC2016
-open_threads=$(api graphql -F owner="$owner" -F name="$name" -F number="$number" -f query='
-  query($owner: String!, $name: String!, $number: Int!) {
+pages=$(api graphql --paginate -F owner="$owner" -F name="$name" -F number="$number" -f query='
+  query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
     repository(owner: $owner, name: $name) {
       pullRequest(number: $number) {
-        reviewThreads(first: 100) { nodes { isResolved } }
+        reviewThreads(first: 100, after: $endCursor) {
+          nodes { isResolved }
+          pageInfo { hasNextPage endCursor }
+        }
       }
     }
-  }' --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length' 2>/dev/null)
+  }' --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length' 2>/dev/null) || pages=""
+open_threads=$(printf '%s\n' "$pages" | awk 'NF { if ($0 !~ /^[0-9]+$/) bad = 1; s += $0; n++ } END { if (!bad && n) print s }')
 case "$open_threads" in
   0) ;;
   ''|*[!0-9]*) fail "Couldn't read the PR's review threads." ;;

@@ -682,17 +682,20 @@ if [ -n "$CMD" ]; then
   check_command "$CMD" 0
 
   # Deny patterns from GOAL.md run on the whole command text, except the
-  # body of a heredoc that cat writes to a file (cat > f <<'X', no pipe on
-  # the line), which is data such as a review, not a command. Any other
-  # heredoc, here-string or a delimiter the hook can't read is checked. A pattern that won't parse blocks, so a typo can't
+  # body of a heredoc that cat writes to a file with a quoted delimiter
+  # (cat > f <<'X', no pipe on the line), which is data such as a review,
+  # not a command. Any other heredoc, here-string or a delimiter the hook
+  # can't read is checked. A pattern that won't parse blocks, so a typo can't
   # switch a stop off.
   DENY_TEXT=$(printf '%s\n' "$CMD" | awk '
     skip != "" { t = $0; sub(/^\t+/, "", t); if (t == skip) skip = ""; next }
     {
       print
+      # Only a quoted delimiter: with a bare one, bash still runs $(...)
+      # and backticks inside the body.
       if ($0 ~ /^[[:space:]]*cat[[:space:]]/ && $0 ~ />/ && $0 !~ /[|;&]/ && $0 !~ /<<</ &&
-          match($0, /<<-?[[:space:]]*(\047[^\047]+\047|"[^"]+"|[A-Za-z0-9_.-]+)/)) {
-        d = substr($0, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047]/, "", d); skip = d
+          match($0, /<<-?[[:space:]]*(\047[^\047]+\047|"[^"]+"|\\[A-Za-z0-9_.-]+)/)) {
+        d = substr($0, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047\\]/, "", d); skip = d
       }
     }')
   while IFS= read -r pat; do
