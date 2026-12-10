@@ -151,6 +151,10 @@ hook 2 "remove another worktree" "$(bash_in 'git worktree remove ../feature-x')"
 # --- cold reviewer -----------------------------------------------------------------------------
 
 hook 2 "reviewer edits" "$(file_in Edit "$REPO/src/a.ts" cold-reviewer)"
+hook 0 "reviewer writes its review file to /tmp with a file tool" "$(file_in Write /tmp/cr/findings.json cold-reviewer)"
+hook 2 "reviewer writes into the repo with a file tool" "$(file_in Write "$REPO/notes.md" cold-reviewer)"
+hook 0 "codex reviewer writes its review file to /tmp" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, agent_type:"cold-reviewer", tool_input:{command:"*** Begin Patch\n*** Add File: /tmp/cr/summary.md\n+ok\n*** End Patch"}}')"
+hook 2 "codex reviewer patches source" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, agent_type:"cold-reviewer", tool_input:{command:"*** Begin Patch\n*** Update File: src/a.ts\n@@\n-a\n+b\n*** End Patch"}}')"
 hook 0 "reviewer reads" "$(file_in Read "$REPO/src/a.ts" cold-reviewer)"
 hook 2 "reviewer approves" "$(bash_in 'gh pr review 3 --approve' "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes" "$(bash_in 'git push' "$REPO" cold-reviewer)"
@@ -391,6 +395,10 @@ CHAIN=$(printf 'nice -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 %.0s' $(seq 1 14))
 start=$(date +%s)
 hook 2 "a push behind 14 chained wrappers is refused quickly" "$(bash_in "$CHAIN git push origin main" "$REPO" author)"
 if [ $(( $(date +%s) - start )) -le 20 ]; then ok; else bad "14 chained wrappers took over 20 s" ""; fi
+hook 0 "seven timeout segments in one command are allowed" "$(bash_in "timeout 600 npm run a && timeout 600 npm run b && timeout 600 npm run c && timeout 600 npm run d && timeout 600 npm run e && timeout 600 npm run f && timeout 600 npm run g" "$REPO" author)"
+hook 0 "many command -v checks in one command are allowed" "$(bash_in "command -v a >/dev/null && command -v b >/dev/null && command -v c >/dev/null && command -v d >/dev/null && command -v e >/dev/null && command -v f >/dev/null && command -v g >/dev/null && command -v h >/dev/null" "$REPO" author)"
+hook 0 "thirteen time segments are allowed" "$(bash_in "$(printf 'time true; %.0s' $(seq 1 13))" "$REPO" author)"
+hook 0 "eight option values before a command are allowed" "$(bash_in "nice -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 npm test" "$REPO" author)"
 hook 0 "a test behind timeout -k is still allowed" "$(bash_in "timeout -k 5 600 npm test" "$REPO" author)"
 hook 2 "a push in a while condition" "$(bash_in "while git push origin main; do break; done" "$REPO" author)"
 # Wrappers' long options with separate values, and env's split string.

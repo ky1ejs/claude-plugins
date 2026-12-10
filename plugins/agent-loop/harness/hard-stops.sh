@@ -188,7 +188,9 @@ if [ -n "$PATHS" ]; then
       if is_protected_path "$p" && ! is_new_goal_file "$p"; then
         al_add_reason "$p is CI configuration, agent hook settings or the run's own settings. The loop doesn't change those."
       fi
-      if [ "$IS_REVIEWER" = 1 ]; then
+      # The reviewer may write its review files to a temp folder outside
+      # the repo, with a file tool as with the shell.
+      if [ "$IS_REVIEWER" = 1 ] && ! SEG_DIR=$CWD reviewer_may_write "$(al_abs "$p" "$CWD")"; then
         al_add_reason "The cold reviewer only comments. It doesn't edit files ($TOOL)."
       fi
     fi
@@ -670,8 +672,6 @@ EOF3
 
 # check_segment <depth> <word>...: the rules for one simple command. Reads and
 # updates SEG_DIR, the folder the command runs in.
-WRAP_TAILS=0
-
 check_segment() {
   local depth=$1 cmd i n w prev="" redirect=0 writes=0 git_dir sub
   shift
@@ -708,7 +708,6 @@ check_segment() {
           --split-string=*|*" "*|*"	"*|--|-*=*) after_opt=0 ;;
           -*) after_opt=1 ;;
           *)
-            tails=$((tails + 1))
             # A wrapper after a wrapper: keep counting through its options.
             case "${w##*/}" in
               timeout|chrt|taskset|flock) after_opt=0 k=1; continue ;;
@@ -718,13 +717,12 @@ check_segment() {
               [ "$k" = 1 ] || break
               k=0
             fi
+            # An option value, or a wrapper's own value such as timeout's.
+            tails=$((tails + 1))
             after_opt=0 ;;
         esac
       done
-      # One budget for the whole hook run, so a chain of wrappers can't add
-      # up past it either.
-      WRAP_TAILS=$((WRAP_TAILS + tails))
-      if [ "$tails" -gt 8 ] || [ "$WRAP_TAILS" -gt 24 ]; then
+      if [ "$tails" -gt 8 ]; then
         al_add_reason "A command behind too many wrapper options, which the hook can't check in time. Drop the extra options."
         return 0
       fi
