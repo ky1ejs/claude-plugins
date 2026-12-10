@@ -151,6 +151,12 @@ hook 2 "remove another worktree" "$(bash_in 'git worktree remove ../feature-x')"
 # --- cold reviewer -----------------------------------------------------------------------------
 
 hook 2 "reviewer edits" "$(file_in Edit "$REPO/src/a.ts" cold-reviewer)"
+hook 0 "reviewer makes and fills a temp folder" "$(bash_in "mkdir -p /tmp/cr && cp /tmp/a.json /tmp/cr/ && touch /tmp/cr/s.md && rm -f /tmp/cr/old.json" "$REPO" cold-reviewer)"
+hook 2 "reviewer removes a source file" "$(bash_in "rm src/a.ts" "$REPO" cold-reviewer)"
+hook 2 "reviewer copies over a source file" "$(bash_in "cp /tmp/x src/a.ts" "$REPO" cold-reviewer)"
+hook 2 "reviewer touches a file in the repo" "$(bash_in "touch src/new.ts" "$REPO" cold-reviewer)"
+hook 2 "reviewer moves a file into the repo" "$(bash_in "mv /tmp/x notes.md" "$REPO" cold-reviewer)"
+hook 0 "author still removes a build folder" "$(bash_in "rm -rf dist" "$REPO" author)"
 hook 0 "reviewer writes its review file to /tmp with a file tool" "$(file_in Write /tmp/cr/findings.json cold-reviewer)"
 hook 2 "reviewer writes into the repo with a file tool" "$(file_in Write "$REPO/notes.md" cold-reviewer)"
 hook 0 "codex reviewer writes its review file to /tmp" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, agent_type:"cold-reviewer", tool_input:{command:"*** Begin Patch\n*** Add File: /tmp/cr/summary.md\n+ok\n*** End Patch"}}')"
@@ -399,6 +405,13 @@ hook 0 "seven timeout segments in one command are allowed" "$(bash_in "timeout 6
 hook 0 "many command -v checks in one command are allowed" "$(bash_in "command -v a >/dev/null && command -v b >/dev/null && command -v c >/dev/null && command -v d >/dev/null && command -v e >/dev/null && command -v f >/dev/null && command -v g >/dev/null && command -v h >/dev/null" "$REPO" author)"
 hook 0 "thirteen time segments are allowed" "$(bash_in "$(printf 'time true; %.0s' $(seq 1 13))" "$REPO" author)"
 hook 0 "eight option values before a command are allowed" "$(bash_in "nice -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 npm test" "$REPO" author)"
+LONG=$(printf 'nice -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 true; %.0s' $(seq 1 40))
+start=$(date +%s)
+out=$(bash_in "$LONG git push origin main" "$REPO" author | AL_HOOK_TIME_LIMIT=1 "$HARNESS/hard-stops.sh" 2>&1); code=$?
+if [ "$code" = 2 ] && printf '%s' "$out" | grep -q 'too long for the hook'; then ok; else bad "a command that outlasts the time limit is refused (exit $code)" "$out"; fi
+if [ $(( $(date +%s) - start )) -le 15 ]; then ok; else bad "the time limit stops the check" ""; fi
+out=$(bash_in "git status" "$REPO" author | AL_HOOK_TIME_LIMIT=999 "$HARNESS/hard-stops.sh" 2>&1); code=$?
+if [ "$code" = 0 ]; then ok; else bad "AL_HOOK_TIME_LIMIT can't raise the limit, and a short command passes (exit $code)" "$out"; fi
 hook 0 "a test behind timeout -k is still allowed" "$(bash_in "timeout -k 5 600 npm test" "$REPO" author)"
 hook 2 "a push in a while condition" "$(bash_in "while git push origin main; do break; done" "$REPO" author)"
 # Wrappers' long options with separate values, and env's split string.

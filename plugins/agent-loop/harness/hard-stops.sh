@@ -672,9 +672,25 @@ EOF3
 
 # check_segment <depth> <word>...: the rules for one simple command. Reads and
 # updates SEG_DIR, the folder the command runs in.
+# A hook that outlasts the agent's time limit (often 120 s) may let the
+# command run, so a command that takes too long to check is refused.
+# AL_HOOK_TIME_LIMIT can only lower the 60 s default (the tests use it).
+TIME_LIMIT=60
+case "${AL_HOOK_TIME_LIMIT:-}" in
+  ''|*[!0-9]*) ;;
+  *) [ "$AL_HOOK_TIME_LIMIT" -lt "$TIME_LIMIT" ] && TIME_LIMIT=$AL_HOOK_TIME_LIMIT ;;
+esac
+SECONDS=0
+TIMED_OUT=0
+
 check_segment() {
   local depth=$1 cmd i n w prev="" redirect=0 writes=0 git_dir sub
   shift
+  if [ "$SECONDS" -ge "$TIME_LIMIT" ]; then
+    [ "$TIMED_OUT" = 1 ] || al_add_reason "A command too long for the hook to check in time. Split it into shorter commands."
+    TIMED_OUT=1
+    return 0
+  fi
   # Drop leading assignments. A wrapper (timeout 30 gh ..., nice -n 5 git
   # push) takes options and values the hook can't all know, so check each
   # tail of its words that could be the wrapped command: one after an option
@@ -804,6 +820,25 @@ check_segment() {
     case "$cmd" in
       tee|truncate|patch|sed|perl)
         [ "$writes" = 1 ] && [ "$redirect" = 0 ] && al_add_reason "The cold reviewer only comments. It doesn't edit files ($cmd)."
+        ;;
+      # File commands: every path for these, the target for cp, mv, ln and
+      # install, must be in a temp folder outside the repo.
+      rm|rmdir|unlink|touch|mkdir|shred|cp|mv|ln|install)
+        local targets="" last="" a first=1
+        for a in "$@"; do
+          [ "$first" = 1 ] && { first=0; continue; }
+          case "$a" in -*|">"|"<") continue ;; esac
+          last=$a
+          case "$cmd" in cp|mv|ln|install) ;; *) targets="$targets
+$a" ;; esac
+        done
+        case "$cmd" in cp|mv|ln|install) targets=$last ;; esac
+        while IFS= read -r a; do
+          [ -n "$a" ] || continue
+          reviewer_may_write "$(al_abs "$a" "$SEG_DIR")" || al_add_reason "The cold reviewer only comments. It doesn't change $a ($cmd)."
+        done <<TARGETS_EOF
+$targets
+TARGETS_EOF
         ;;
     esac
   fi
