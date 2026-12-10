@@ -169,7 +169,7 @@ If the author's harness gives it no tracker tool, write its part for it: in prog
 
 ### 7. Fresh agent does cold adversarial review
 
-Start a new subagent on the strong tier that has never seen the task's work, using the `cold-reviewer` agent where your agent has it. Tell it to use the `cold-review` skill and follow its `REVIEW.md`, that an agent loop started it, and to report back in 10 lines or fewer, and give it the task's acceptance criteria, the PR, and the repo's agent guidance. Never give it the author's brief, report or reasoning: the point is a reader who only has what the PR shows.
+Start a new subagent on the strong tier that has never seen the task's work, using the `cold-reviewer` agent where your agent has it. Tell it to use the `cold-review` skill and follow its `REVIEW.md`, that an agent loop started it, and to report back only the review ID, the verdict and the counts, in 10 lines or fewer, and give it the task's acceptance criteria, the PR, and the repo's agent guidance. Never give it the author's brief, report or reasoning: the point is a reader who only has what the PR shows.
 
 It runs the tests itself and posts one review on the PR with inline comments. The review's body is the summary, and it ends with the machine-readable `loop-review` line that `REVIEW.md` defines. Read the verdict and counts from that line in the PR's reviews on the repo host, not from the reviewer's report and not from plain PR comments. The verdict covers the commit the review was on. If the line is missing or won't parse, treat the review as no verdict, not as zero findings, and run the review again.
 
@@ -289,11 +289,12 @@ Your context is the run's largest cost: every turn rereads it. The tracker and t
   result: <PR opened | comments actioned | blocked | stopped>
   tests: <command> exit <code>   (one line per command)
   blocked on: <what it needs, or none>
+  notes: <one line, such as a rebase or a failed approach, or none>
   ```
   A reviewer's report is the review ID, the verdict and the counts. If you need more, read the PR or the task. Don't ask a subagent to explain its work.
-- **Read results, not raw data.** Use the harness scripts' one-line output (`merge-gate.sh`, `review-verdict.sh`, `loop-status.sh`) over the repo host's raw JSON, and pass `--jq` or a field list to every API call. Don't read a task's diff or changed files unless a check you run needs them: judging the code is the reviewer's job, and the merge gate checks the rest.
+- **Read results, not raw data.** Use the harness scripts' compact output (`merge-gate.sh`, `review-verdict.sh`, `loop-status.sh`) over the repo host's raw JSON, and pass `--jq` or a field list to every API call. Don't read a task's diff or changed files unless a check you run needs them: judging the code is the reviewer's job, and the merge gate checks the rest.
 - **Long conversations go elsewhere.** A thread with the human that needs several rounds, such as credentials, a design choice or a taste call, goes into a decision (`DECISIONS.md`), or a subagent of its own that reports the outcome. Don't hold it open in your context.
-- **Start fresh when you can.** Start each goal in a new session, never in the one that ran the last goal. Where your harness can start a fresh session of you mid-run, such as a new session or a cleared context, do it when your context passes about 200k tokens, between rounds: post the handoff comment from "When to stop", then start fresh with the same start prompt. A fresh parent rebuilds its picture from reconcile (step 5). Where your harness can't, carry on: compaction is safe, because nothing lives only in your context.
+- **Start fresh when you can.** Start each goal in a new session, never in the one that ran the last goal. Where your harness lets you clear your own context mid-run, do it between rounds once your context passes about 200k tokens, at a point when no subagent you started is still working: first post a comment on the goal item with what is in flight and what to do next, then clear it and carry on from reconcile (step 5) with the same start prompt. Never start a second parent beside yourself: two parents would assign the same tasks. Where your harness can't clear your context, carry on: compaction is safe, because nothing lives only in your context.
 
 ## Tracker conventions
 
