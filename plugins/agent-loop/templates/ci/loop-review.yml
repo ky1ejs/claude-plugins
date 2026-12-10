@@ -39,6 +39,9 @@ concurrency:
 
 jobs:
   verdict:
+    # The merge gate leaves this job and the status it sets out of its count
+    # of CI checks, since neither shows the repo's own CI ran.
+    name: loop-review-verdict
     runs-on: ubuntu-latest
     steps:
       - name: Set the loop-review status

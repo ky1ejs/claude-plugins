@@ -286,6 +286,7 @@ good_state; echo '{"check_runs":[{"name":"build","status":"completed","conclusio
 good_state; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main red, main-fix PR passes main's failing check"
 good_state; echo '{"check_runs":[{"name":"build","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "main red, main-fix PR didn't run main's failing check"
 good_state; echo ci/external > "$FAKE/main-status"; gate 1 "main commit status red"
+good_state; jq '.statusCheckRollup=[{"__typename":"CheckRun","name":"loop-review-verdict","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"loop-review","state":"SUCCESS"}]' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "only the loop-review checks ran"
 good_state; echo '{"check_runs":[{"name":"lint","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs-2.json"; gate 1 "main red on a check run past the first page"
 good_state; echo ci/external > "$FAKE/main-status-2"; gate 1 "main red on a commit status past the first page"
 good_state; echo ci/external > "$FAKE/main-status"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "main commit status red, main-fix PR never ran that status"
@@ -396,6 +397,13 @@ hook 2 "a heredoc written to a script that the command then runs" "$(bash_in "ca
 npm run deploy
 EOF2
 bash /tmp/d.sh" "$REPO" author)"
+hook 2 "a heredoc written to a process substitution" "$(bash_in "cat > >(bash) <<'EOF'
+npm run deploy
+EOF" "$REPO" author)"
+hook 2 "a partly quoted heredoc delimiter" "$(bash_in "cat > /tmp/n.md <<'JS'ON
+notes
+JSON
+npm run deploy" "$REPO" author)"
 hook 2 "a here-string doesn't hide the rest" "$(bash_in "cat > /tmp/x <<< word; npm run deploy" "$REPO" author)"
 hook 2 "reviewer writes and posts its review in one command" "$(bash_in "cat > /tmp/rv-new-$$.json <<'JSON'
 {\"event\": \"COMMENT\"}

@@ -697,8 +697,11 @@ if [ -n "$CMD" ]; then
       kept = kept $0 "\n"
       # Only a quoted delimiter: with a bare one, bash still runs $(...)
       # and backticks inside the body.
-      if ($0 ~ /^[[:space:]]*cat[[:space:]]/ && $0 ~ />/ && $0 !~ /[|;&]/ && $0 !~ /<<</ &&
-          match($0, /<<-?[[:space:]]*(\047[^\047]+\047|"[^"]+"|\\[A-Za-z0-9_.-]+)/)) {
+      # Not a process substitution such as cat > >(bash), and the delimiter
+      # must end at a space or the line end, so a partly quoted one is checked.
+      if ($0 ~ /^[[:space:]]*cat[[:space:]]/ && $0 ~ />/ && $0 !~ /[|;&]/ && $0 !~ /<<</ && $0 !~ /[<>]\(/ &&
+          match($0, /<<-?[[:space:]]*(\047[^\047]+\047|"[^"]+"|\\[A-Za-z0-9_.-]+)/) &&
+          substr($0, RSTART + RLENGTH, 1) ~ /^([[:space:]]|)$/) {
         d = substr($0, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047\\]/, "", d); skip = d
       }
     }')

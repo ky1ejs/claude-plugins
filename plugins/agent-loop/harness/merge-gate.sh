@@ -3,7 +3,8 @@
 #
 #   - the PR isn't a draft
 #   - its branch has every commit on the base branch (rebased on current main)
-#   - every check on its head commit passed, and there is at least one
+#   - every check on its head commit passed, and at least one ran besides the
+#     loop-review status and its job, which only mirror the review
 #     (unless GOAL.md says "- require-ci: no")
 #   - the base branch's latest commit has no failed checks, unless the PR is
 #     the fix for a red main: it carries the main-fix label and every check
@@ -87,8 +88,14 @@ checks=$(printf '%s' "$info" | jq -r '
     then "\(.context)\t\(.state)"
     else "\(.name)\t\(if .status == "COMPLETED" then .conclusion else .status end)"
     end')
+# The loop-review status and the job that sets it (templates/ci/loop-review.yml)
+# only mirror the review, so they don't count as CI having run.
+ci_checks=$(printf '%s' "$checks" | awk -F'\t' 'NF && $1 != "loop-review" && $1 != "loop-review-verdict"')
+if [ -z "$ci_checks" ] && [ "$require_ci" != no ]; then
+  fail "No CI checks ran on the PR's head commit."
+fi
 if [ -z "$checks" ]; then
-  [ "$require_ci" = no ] || fail "No CI checks ran on the PR's head commit."
+  :
 else
   while IFS="$(printf '\t')" read -r check_name state; do
     case "$state" in
