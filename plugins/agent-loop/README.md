@@ -15,6 +15,13 @@ agent-loop/
     agent-loop/SKILL.md
     agent-loop/LOOP.md               how to run the loop
     agent-loop/GOAL.template.md      what a run needs and where each answer comes from
+    agent-loop/DECISIONS.md          the decision: how the loop gets anything from the human
+    agent-loop/trackers/             one guide per tracker, read only for the tool in use
+      orca.md
+      github-issues.md
+      linear.md
+      jira.md
+      asana.md
     cold-review/SKILL.md
     cold-review/REVIEW.md            the cold reviewer's brief
   harness/                           enforcement scripts every tool's hooks call
@@ -30,6 +37,12 @@ agent-loop/
   claude/commands/loop-start.md      Claude Code start command
   templates/ci/loop-review.yml       repo-host check that parses the review verdict
 ```
+
+## Decisions and tracker guides
+
+A **decision** is the loop's one way to get something from you: a choice the goal leaves open, a yes for a risky step, setup only you can do, a check only you can run, a task at a limit. Each is one tracker item assigned to you, holding the question, its options and what each sets off, the loop's recommendation, the work it blocks and what carries on meanwhile. You answer in the item and close it; the loop records the answer, changes the plan to match and unblocks the work. `skills/agent-loop/DECISIONS.md` defines it for any tracker.
+
+How a tracker holds the loop (goal, tasks, decisions, links, statuses, loop state, comments, assignment) differs a lot between tools. `LOOP.md` keeps the conventions generic, and the parent reads one guide from `skills/agent-loop/trackers/` once the settings name the tool, so a run on Orca never loads the Jira guide. Each guide marks what was checked against the tool's API and what wasn't.
 
 ## Requirements
 
@@ -54,7 +67,7 @@ Codex runs a plugin's hooks only after you trust them, and Cursor may not load t
 **Claude Code.** Run the parent under `/goal`, so it keeps taking turns until the condition holds:
 
 ```
-claude -p --max-turns 200 "/goal Follow the agent-loop skill's LOOP.md in <repo>. The goal: <a sentence, a doc or a tracker item>. Done when the latest STATUS block, pasted from command output, shows every task for this goal merged (follow-ups included), no task open or in flight, every Done when check on the goal item passing, and main's CI green. Also stop when the STATUS block shows the run waiting on the human."
+claude -p --max-turns 200 "/goal Follow the agent-loop skill's LOOP.md in <repo>. The goal: <a sentence, a doc or a tracker item>. Done when the latest STATUS block, pasted from command output, shows every task for this goal merged or cancelled by a decision (follow-ups included), no task or decision open, nothing in flight, every Done when check on the goal item passing, and main's CI green. Also stop when the STATUS block shows the run waiting on the human."
 ```
 
 In an interactive session, `/agent-loop:loop-start <goal>` starts or resumes the run for one sitting.
@@ -150,7 +163,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 4. Done check, keep going
 
-**Rule.** The parent keeps working until the goal is done or waiting on the human. Done means every task (follow-ups included) merged, none open or in flight, every **Done when** check passing and main green. Every round ends with a STATUS block of raw command output.
+**Rule.** The parent keeps working until the goal is done or waiting on the human. Done means every task (follow-ups included) merged or cancelled by a decision, no task or decision open, nothing in flight, every **Done when** check passing and main green. Every round ends with a STATUS block of raw command output.
 
 **Script.** `harness/loop-status.sh` queries the tracker and repo host itself and exits 0 for done or waiting, non-zero otherwise.
 
@@ -239,6 +252,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 These are judgment, or need the model's own reading, so no harness enforces them:
 
 - intake: what to infer, what to ask, batching the questions
+- decisions: when to raise one, whether an answer settles it, and what it changes in the plan
 - decomposing the goal, sizing tasks, the dependency graph
 - how to review and what counts as blocking
 - fixing, handing on or disputing each comment
