@@ -27,10 +27,11 @@ expect() {
     fail=$((fail + 1)); echo "FAIL $1: got '$2', wanted '$3'"
   fi
 }
-# build <findings> <out> [head-sha]: runs build-review.sh, keeps stdout in
-# $T/out and stderr in $T/err, and prints the exit code.
+# build <findings> <out> [head-sha]: runs build-review.sh with the fixtures'
+# head unless told otherwise, keeps stdout in $T/out and stderr in $T/err,
+# and prints the exit code.
 build() {
-  bash "$BUILD" "$URL" "$1" "$T/summary.md" "$2" ${3:+"$3"} >"$T/out" 2>"$T/err"
+  bash "$BUILD" "$URL" "$1" "$T/summary.md" "$2" "${3:-$HEAD_SHA}" >"$T/out" 2>"$T/err"
   echo $?
 }
 has() { if grep -Eq -- "$1" "$2"; then echo yes; else echo no; fi; }
@@ -79,6 +80,7 @@ eval "$(cat "$T/out")" >/dev/null 2>&1
 expect "the printed command posts the review" "$(jq -r .event "$T/posted.json")" COMMENT
 
 # A head that moved since the review.
+expect "stops with no head commit" "$(bash "$BUILD" "$URL" "$T/findings.json" "$T/summary.md" "$T/nosha.json" >/dev/null 2>&1; echo $?)" 1
 expect "stops when the head moved" "$(build "$T/findings.json" "$T/moved.json" deadbeef)" 1
 expect "writes nothing when the head moved" "$(exists "$T/moved.json")" no
 expect "says to review the new commits" "$(has 'Review the new commits' "$T/err")" yes
@@ -87,7 +89,7 @@ expect "says to review the new commits" "$(has 'Review the new commits' "$T/err"
 echo '[{"path": "nope.ts", "line": 1, "body": "x"}]' >"$T/allbad.json"
 expect "refuses when every anchor fails" "$(build "$T/allbad.json" "$T/allbad-review.json")" 1
 expect "writes nothing when every anchor fails" "$(exists "$T/allbad-review.json")" no
-ALLOW_NO_COMMENTS=1 bash "$BUILD" "$URL" "$T/allbad.json" "$T/summary.md" "$T/allbad-review.json" >/dev/null 2>&1
+ALLOW_NO_COMMENTS=1 bash "$BUILD" "$URL" "$T/allbad.json" "$T/summary.md" "$T/allbad-review.json" "$HEAD_SHA" >/dev/null 2>&1
 expect "ALLOW_NO_COMMENTS builds a summary-only review" "$(jq '.comments | length' "$T/allbad-review.json")" 0
 
 # No findings at all is a clean review, not an error.
@@ -159,7 +161,7 @@ expect "anchors on the unquoted paths" "$(jq -r '[.comments[].path] | unique | j
 expect "annotatedDiff names each file" "$(GH_FIXTURE_DIR="$ODD" bash "$SKILL/fetch-pr.sh" "$URL" 2>/dev/null | jq -r '.annotatedDiff' | grep -c '^diff --git')" 4
 
 # Wrong host fails like an unauthenticated one.
-expect "stops when gh can't reach the host" "$(bash "$BUILD" https://github.com/acme/relay/pull/482 "$T/findings.json" "$T/summary.md" "$T/gh.json" 2>&1 >/dev/null | grep -c "gh auth login --hostname github.com")" 1
+expect "stops when gh can't reach the host" "$(bash "$BUILD" https://github.com/acme/relay/pull/482 "$T/findings.json" "$T/summary.md" "$T/gh.json" "$HEAD_SHA" 2>&1 >/dev/null | grep -c "gh auth login --hostname github.com")" 1
 
 echo
 echo "$pass passed, $fail failed"

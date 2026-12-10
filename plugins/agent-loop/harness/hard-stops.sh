@@ -857,6 +857,16 @@ EOF2
       api:*|pr:view|pr:diff|pr:checks|pr:list|pr:status|pr:review|pr:comment|issue:view|issue:list|issue:status|issue:comment|repo:view|run:view|run:list|run:watch|workflow:view|workflow:list|release:view|release:list|search:*|auth:status|status:*|help:*|version:*|--version:*|--help:*|:) ;;
       *) al_add_reason "The cold reviewer only comments: gh ${1:-} ${2:-} isn't one of the gh commands a review uses (api, pr view, diff, checks, list, review and comment, issue and run reads, search)." ;;
     esac
+    # pr and issue comment post a new comment only: their own flags can edit
+    # or delete the account's last comment, which may be the author's.
+    case "${1:-}:${2:-}" in pr:comment|issue:comment)
+      for tok in "$@"; do
+        case "$tok" in --edit-last*|--delete-last*|--create-if-none*|--yes*)
+          al_add_reason "The cold reviewer only posts new comments: no $tok."
+          break ;;
+        esac
+      done ;;
+    esac
     # An escape in a $'...' string can spell a word the checks below look
     # for (mut\x61tion, APPR\x4fVE), and the hook doesn't decode it.
     for tok in "$@"; do

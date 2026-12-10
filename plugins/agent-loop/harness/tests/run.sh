@@ -112,6 +112,9 @@ hook 0 "read .env.example" "$(file_in Read "$REPO/.env.example")"
 hook 0 "read environment.ts" "$(file_in Read "$REPO/src/environment.ts")"
 hook 2 "cat ~/.ssh key" "$(bash_in 'cat ~/.ssh/id_ed25519')"
 hook 2 "cat .env" "$(bash_in 'cat .env')"
+hook 0 "a task body written by heredoc that names .env" "$(bash_in "cat > /tmp/body.md <<'MD'
+Never commit .env
+MD" "$REPO" author)"
 hook 0 "cp .env.example" "$(bash_in 'cp .env.example /tmp/x')"
 hook 2 "edit a workflow" "$(file_in Edit "$REPO/.github/workflows/ci.yml")"
 hook 0 "read a workflow" "$(file_in Read "$REPO/.github/workflows/ci.yml")"
@@ -321,6 +324,7 @@ for c in "gh api -X POST repos/o/r/pulls/3/update-branch" "gh api -X PATCH repos
   "gh api graphql -f query='mutation(\$e: PullRequestReviewEvent!) { addPullRequestReview(input: {pullRequestId: \"x\", event: \$e}) { clientMutationId } }' -f e=APPROVE" \
   "gh api -X PATCH repos/o/r/pulls/comments/77 -f body=ok" "gh api -X DELETE repos/o/r/issues/comments/77" "gh api -X PUT repos/o/r/pulls/3/reviews/9 -f body=x" \
   "git config --show-scope core.fsmonitor x" "git remote -v add evil https://x" "git remote -v set-url origin https://x" \
+  "gh pr comment 9 --edit-last --body x" "gh pr comment 9 --delete-last --yes" "gh issue comment 9 --delete-last --yes" "gh pr comment 9 --create-if-none --edit-last -b x" \
   "gh pr checkout 3" "gh pr update-branch 3" "gh issue close 3" "gh issue edit 3 --add-label x" "gh pr lock 3" "gh pr ready 3" "gh run rerun 1" "gh run download 1" "gh co 3" "gh repo clone o/r"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done

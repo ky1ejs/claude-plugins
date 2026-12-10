@@ -6,7 +6,7 @@ set -euo pipefail
 # hook can read the review's event before it goes out.
 #
 # Usage:
-#   bash build-review.sh <PR_URL> <FINDINGS_JSON> <SUMMARY_FILE> <OUT_FILE> [HEAD_SHA]
+#   bash build-review.sh <PR_URL> <FINDINGS_JSON> <SUMMARY_FILE> <OUT_FILE> <HEAD_SHA>
 #
 #   FINDINGS_JSON : a JSON array of findings, each:
 #       { "path": "src/foo.ts", "line": 42, "side": "RIGHT",
@@ -19,9 +19,9 @@ set -euo pipefail
 #     - other fields (category, confidence, label) are ignored.
 #   SUMMARY_FILE  : its contents become the review's body.
 #   OUT_FILE      : where the review JSON is written.
-#   HEAD_SHA      : the head commit you reviewed (fetch-pr.sh's pr.headSha). If
-#                   the PR's head has moved since, the script stops, so the
-#                   review isn't pinned to commits you never read.
+#   HEAD_SHA      : the head commit you reviewed (fetch-pr.sh's pr.headSha),
+#                   required. If the PR's head has moved since, the script
+#                   stops, so the review isn't pinned to commits you never read.
 #
 # Env:
 #   ALLOW_NO_COMMENTS=1 : build a summary-only review even when anchor
@@ -44,12 +44,12 @@ AWK_LIB="$SCRIPT_DIR/lib/diff-lines.awk"
 
 die() { echo "Error: $1" >&2; exit 1; }
 
-[[ $# -ge 4 ]] || die "Usage: bash build-review.sh <PR_URL> <FINDINGS_JSON> <SUMMARY_FILE> <OUT_FILE> [HEAD_SHA]"
+[[ $# -ge 5 && -n "${5:-}" ]] || die "Usage: bash build-review.sh <PR_URL> <FINDINGS_JSON> <SUMMARY_FILE> <OUT_FILE> <HEAD_SHA> (the head commit you reviewed)"
 PR_URL="$1"
 FINDINGS_FILE="$2"
 SUMMARY_FILE="$3"
 OUT_FILE="$4"
-EXPECTED_SHA="${5:-}"
+EXPECTED_SHA="$5"
 
 [[ -f "$FINDINGS_FILE" ]] || die "findings file not found: $FINDINGS_FILE"
 [[ -f "$SUMMARY_FILE" ]]  || die "summary file not found: $SUMMARY_FILE"
@@ -80,7 +80,7 @@ findings=$(jq -e '[.[] | .side = (.side // "RIGHT") | .line = (.line|tonumber)]'
 # the environment works. The first call's failure says enough.
 head_sha=$(api "repos/$OWNER/$REPO/pulls/$NUM" --jq '.head.sha') \
   || die "could not read PR #$NUM on $HOST. If gh isn't signed in there, run 'gh auth login --hostname $HOST'."
-if [[ -n "$EXPECTED_SHA" && "$head_sha" != "$EXPECTED_SHA" ]]; then
+if [[ "$head_sha" != "$EXPECTED_SHA" ]]; then
   die "the PR's head is now $head_sha, not the $EXPECTED_SHA you reviewed. Review the new commits, then build again."
 fi
 diff_text=$(api "repos/$OWNER/$REPO/pulls/$NUM" -H "Accept: application/vnd.github.v3.diff") \
