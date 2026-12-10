@@ -281,8 +281,10 @@ SEP=$(printf '\036')
 # simple commands. Quotes are removed, chains (&& || ; | &), subshells and
 # command substitutions split commands, and > is its own word.
 split_words() {
-  printf '%s' "$1" | awk -v sep="$SEP" -v comments="${SPLIT_COMMENTS:-0}" '
-    function flush() { if (inword) { gsub(/\n/, " ", w); print w; w = ""; inword = 0; qw = 0 } }
+  printf '%s' "$1" | awk -v sep="$SEP" -v comments="${SPLIT_COMMENTS:-0}" -v ansi="${SPLIT_ANSI:-1}" '
+    # A word with an escape inside $'"'"'...'"'"' keeps a leading $, since the
+    # hook does not decode the escape: a path then reads as unknown.
+    function flush() { if (inword) { gsub(/\n/, " ", w); if (esc) w = "$" w; print w; w = ""; inword = 0; qw = 0; esc = 0 } }
     function brk() { flush(); print sep }
     { text = text (NR > 1 ? "\n" : "") $0 }
     END {
@@ -292,7 +294,7 @@ split_words() {
         if (q == "'"'"'") { if (c == "'"'"'") q = ""; else w = w c; continue }
         # $'"'"'...'"'"' ends only at a quote no backslash escapes.
         if (q == "A") {
-          if (c == "\\" && i < n) { i++; w = w substr(text, i, 1); continue }
+          if (c == "\\" && i < n) { i++; w = w substr(text, i, 1); esc = 1; continue }
           if (c == "'"'"'") q = ""; else w = w c
           continue
         }
@@ -313,7 +315,9 @@ split_words() {
         # $$ is the process id of the shell, so a quote after it opens a plain
         # single-quoted string, not a $'"'"'...'"'"' one.
         if (c == "$" && substr(text, i + 1, 1) == "$") { w = w "$$"; inword = 1; i++; continue }
-        if (c == "$" && substr(text, i + 1, 1) == "'"'"'") { q = "A"; inword = 1; qw = 1; i++; continue }
+        # bash reads $'"'"'...'"'"' with escapes; dash, sh on many systems,
+        # reads $ and a plain quote. SPLIT_ANSI picks the reading.
+        if (ansi == 1 && c == "$" && substr(text, i + 1, 1) == "'"'"'") { q = "A"; inword = 1; qw = 1; i++; continue }
         if (c == "'"'"'" || c == "\"") { q = c; inword = 1; qw = 1; continue }
         if (c == " " || c == "\t") { flush(); continue }
         # { and } group commands only as words of their own; inside a word,
@@ -1214,6 +1218,16 @@ if [ -n "$CMD" ]; then
   SPLIT_COMMENTS=1 check_command "$DENY_TEXT" 0
   SEG_DIR=$CWD
   SPLIT_COMMENTS=0 check_command "$DENY_TEXT" 0
+  # $'...' reads one way in bash and another in dash (sh on Debian and
+  # Ubuntu), so a command that holds one is also checked the dash way.
+  case "$DENY_TEXT" in
+    *"\$'"*)
+      SEG_DIR=$CWD
+      SPLIT_ANSI=0 SPLIT_COMMENTS=1 check_command "$DENY_TEXT" 0
+      SEG_DIR=$CWD
+      SPLIT_ANSI=0 SPLIT_COMMENTS=0 check_command "$DENY_TEXT" 0
+      ;;
+  esac
 
   while IFS= read -r pat; do
     [ -n "$pat" ] || continue

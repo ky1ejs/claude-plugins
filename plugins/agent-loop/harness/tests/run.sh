@@ -499,6 +499,14 @@ hook 2 "reviewer approves behind env -S attached" "$(bash_in "env -S'gh pr revie
 # Round 9: $$ before a quote, and gh api's grouped and = short flags.
 hook 2 "a quote after \$\$ hides no push" "$(bash_in "echo \$\$'\\'; git push origin main #'" "$REPO" author)"
 hook 2 "a quote after \$\$ hides no approval" "$(bash_in "echo \$\$'\\'; gh pr review 3 --approve #'" "$REPO" cold-reviewer)"
+# dash, sh on Debian and Ubuntu, reads $'...' as $ and a plain quote.
+hook 2 "a push hidden from dash by \$'...'" "$(bash_in "sh -c \"echo \\\$'a\\\\' ; git push origin main #'\"" "$REPO" author)"
+hook 2 "an approval hidden from dash by \$'...'" "$(bash_in "dash -c \"echo \\\$'x\\\\' ; gh pr review 9 --approve #'\"" "$REPO" cold-reviewer)"
+hook 2 "reviewer writes to an escaped \$'...' path" "$(bash_in "echo x > \$'/tmp/\\x2e\\x2e$REPO/notes.md'" "$REPO" cold-reviewer)"
+hook 2 "reviewer writes to a relative escaped \$'...' path" "$(bash_in "echo x > \$'n\\x6ftes.md'" "$REPO" cold-reviewer)"
+# dash would write \$/tmp/cr/notes.md under the current folder, so refused.
+hook 2 "reviewer writes to a plain \$'...' path" "$(bash_in "echo x > \$'/tmp/cr/notes.md'" "$REPO" cold-reviewer)"
+hook 0 "printf with a \$'...' newline still runs" "$(bash_in "printf \$'a\\nb'" "$REPO" author)"
 hook 2 "author posts a review with -X=POST from stdin" "$(bash_in "gh api -X=POST repos/o/r/pulls/3/reviews --input -" "$REPO" author)"
 hook 2 "author posts a review with -iX POST from stdin" "$(bash_in "gh api -iX POST repos/o/r/pulls/3/reviews --input -" "$REPO" author)"
 # Round 10: only env's -S takes a command line.
