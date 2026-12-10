@@ -208,7 +208,7 @@ SEP=$(printf '\036')
 # command substitutions split commands, and > is its own word.
 split_words() {
   printf '%s' "$1" | awk -v sep="$SEP" -v comments="${SPLIT_COMMENTS:-0}" '
-    function flush() { if (inword) { gsub(/\n/, " ", w); print w; w = ""; inword = 0 } }
+    function flush() { if (inword) { gsub(/\n/, " ", w); print w; w = ""; inword = 0; qw = 0 } }
     function brk() { flush(); print sep }
     { text = text (NR > 1 ? "\n" : "") $0 }
     END {
@@ -239,8 +239,8 @@ split_words() {
         # $$ is the process id of the shell, so a quote after it opens a plain
         # single-quoted string, not a $'"'"'...'"'"' one.
         if (c == "$" && substr(text, i + 1, 1) == "$") { w = w "$$"; inword = 1; i++; continue }
-        if (c == "$" && substr(text, i + 1, 1) == "'"'"'") { q = "A"; inword = 1; i++; continue }
-        if (c == "'"'"'" || c == "\"") { q = c; inword = 1; continue }
+        if (c == "$" && substr(text, i + 1, 1) == "'"'"'") { q = "A"; inword = 1; qw = 1; i++; continue }
+        if (c == "'"'"'" || c == "\"") { q = c; inword = 1; qw = 1; continue }
         if (c == " " || c == "\t") { flush(); continue }
         # { and } group commands only as words of their own; inside a word,
         # such as gh api repos/{owner}/{repo}, they are plain characters.
@@ -251,6 +251,9 @@ split_words() {
         if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`") { brk(); continue }
         if (c == "$" && substr(text, i + 1, 1) == "(") { brk(); i++; continue }
         if (c == ">" || c == "<") {
+          # An unquoted number joined to the redirect (2>file) names a
+          # descriptor, not a word of the command.
+          if (inword && !qw && w ~ /^[0-9]+$/) { w = ""; inword = 0 }
           flush()
           while (substr(text, i + 1, 1) == ">") i++
           if (substr(text, i + 1, 1) == "&") {
@@ -286,6 +289,8 @@ check_push() {
   for tok in "$@"; do
     if [ "$skip" = 1 ]; then skip=0; continue; fi
     case "$tok" in
+      ">"|"<") skip=1 ;;
+      ">&") ;;
       --force-with-lease|--force-with-lease=*|--force-if-includes) lease=1 ;;
       --force) force=1 ;;
       --delete) delete=1 ;;
@@ -831,8 +836,9 @@ check_segment() {
       # install, must be in a temp folder outside the repo.
       rm|rmdir|unlink|touch|mkdir|shred|cp|mv|ln|install)
         # Redirects (already checked above) and their targets are skipped,
-        # with a file descriptor number just before them, and so are option
-        # values. A -t or --target-directory value is the target.
+        # and so are option values. A -t or --target-directory value (or a
+        # shortened --target-directory, which GNU tools accept) is the
+        # target. mv also removes its sources, so all its paths count.
         local targets="" last="" a k nwords=$# vals tdir="" opts=1 skip=0 count=0 dirs=0
         case "$cmd" in
           mkdir) vals=m ;;
@@ -849,15 +855,17 @@ check_segment() {
           if [ "$skip" = 1 ]; then skip=0; continue; fi
           if [ "$skip" = t ]; then skip=0; tdir=$a; continue; fi
           case "$a" in ">"|"<") skip=1; continue ;; ">&") continue ;; esac
-          if [ "$k" -le "$nwords" ]; then
-            case "${!k}" in ">"|"<"|">&") case "$a" in *[!0-9]*) ;; *) continue ;; esac ;; esac
-          fi
           if [ "$opts" = 1 ]; then
             case "$a" in
               --) opts=0; continue ;;
-              --target-directory=*) tdir=${a#*=}; continue ;;
-              --target-directory) skip=t; continue ;;
               --mode|--date|--reference|--time|--owner|--group|--suffix|--iterations|--size|--context|--strip-program) skip=1; continue ;;
+              --t*)
+                local td=--target-directory
+                case "$td" in "${a%%=*}"*)
+                  case "$a" in *=*) tdir=${a#*=} ;; *) skip=t ;; esac
+                esac
+                continue
+                ;;
               --*) continue ;;
               -?*)
                 # A short group: the first letter that takes a value takes
@@ -881,12 +889,16 @@ check_segment() {
           fi
           last=$a
           count=$((count + 1))
-          case "$cmd" in cp|mv|ln) ;; install) [ "$dirs" = 1 ] && targets="$targets
+          case "$cmd" in cp|ln) ;; install) [ "$dirs" = 1 ] && targets="$targets
 $a" ;; *) targets="$targets
 $a" ;; esac
         done
         case "$cmd" in
-          cp|mv|ln|install)
+          mv)
+            [ -n "$tdir" ] && targets="$targets
+$tdir"
+            ;;
+          cp|ln|install)
             if [ -n "$tdir" ]; then targets=$tdir
             elif [ "$cmd" = ln ] && [ "$count" = 1 ]; then targets=.
             elif [ "$dirs" = 1 ]; then :
