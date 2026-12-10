@@ -164,7 +164,7 @@ reviewer_refuse() {
 # folder outside the repo, both with .. folded as text and as the kernel
 # resolves it.
 reviewer_may_write() {
-  local p top ctop root phys folded in_tmp=0 tmpdir="" x
+  local p top ctop gtop root phys folded in_tmp=0 tmpdir="" x
   [ "$1" = UNKNOWN ] && return 1
   # The shell expands globs and braces after the hook has checked the
   # command, so a path with them is refused: name each file.
@@ -184,7 +184,10 @@ reviewer_may_write() {
   done
   top=$(git -C "$SEG_DIR" rev-parse --show-toplevel 2>/dev/null) || top=""
   ctop=$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null) || ctop=""
-  for root in "$top" "$ctop" "${COMMON:-}"; do
+  # The -C folder's checkout, and the main checkout that holds the shared
+  # .git, count too.
+  gtop=$(git -C "${git_dir:-$SEG_DIR}" rev-parse --show-toplevel 2>/dev/null) || gtop=""
+  for root in "$top" "$ctop" "$gtop" "${COMMON:-}" "${COMMON%/.git}"; do
     [ -n "$root" ] || continue
     for x in "$root" "$(al_phys "$root")"; do
       for p in "$folded" "$phys"; do
@@ -450,6 +453,8 @@ reviewer_env() {
 # folder, so it can't move a branch, the checkout or the repo's settings.
 check_reviewer_git() {
   local sub=${1:-} a bad="" pos=0 list=0
+  # git reads a relative path from the -C folder, not the shell's.
+  local base=${git_dir:-$SEG_DIR}
   [ $# -gt 0 ] && shift
   # Options of read commands that write a file or run a command.
   for a in "$@"; do
@@ -477,7 +482,7 @@ check_reviewer_git() {
       # holding -p, -P, -u or -f.
       for a in "$@"; do
         case "$a" in
-          *:*|--pru*|--refm*|--refe*|--rec*|--st*|--de*|--sha*|--un*|--fo*) bad=$a ;;
+          *:*|--pru*|--refm*|--refe*|--rec*|--st*|--de*|--sha*|--un*|--fo*|--set*|--se|--se=*) bad=$a ;;
           --*) ;;
           -*[pPuf]*) bad=$a ;;
         esac
@@ -510,17 +515,24 @@ check_reviewer_git() {
             case "$a" in -n|--dry-run|-v|--verbose|--expire|--expire=*) ;; -*) bad=$a ;; esac
           done ;;
         remove)
-          # Its own worktree in a temp folder, never one the loop made.
+          # Only a detached worktree in a temp folder, the kind it adds:
+          # never the repo's own checkout or a worktree on a branch.
           shift
-          local rpath="" rp
+          local rpath="" rp real det
           for a in "$@"; do
             case "$a" in -f|--force|-ff) ;; -*) bad=$a ;; *) [ -z "$rpath" ] && rpath=$a ;; esac
           done
-          rp=$(al_join "$rpath" "$SEG_DIR")
+          rp=$(al_join "$rpath" "$base")
           if [ -z "$bad" ] && { [ -z "$rpath" ] || [ "$rp" = UNKNOWN ] || ! reviewer_may_write "$rp/x"; }; then
             bad="worktree remove outside a temp folder"
           fi
-          case "$(basename "${rpath:-.}")" in "$WORKTREE_PREFIX"*) bad="worktree remove of a loop worktree" ;; esac ;;
+          if [ -z "$bad" ]; then
+            real=$(al_phys "$rp")
+            det=$(git -C "$base" worktree list --porcelain 2>/dev/null |
+              awk -v a="$rp" -v b="$real" '/^worktree /{cur=substr($0, 10)} /^detached$/ && (cur == a || cur == b) {print "d"}')
+            [ "$det" = d ] || bad="worktree remove of a worktree that isn't detached"
+            case "$(basename "$real")" in "$WORKTREE_PREFIX"*) bad="worktree remove of a loop worktree" ;; esac
+          fi ;;
         add)
           shift
           # Only a detached worktree: -b, -B, --orphan or no commit at all
@@ -540,7 +552,7 @@ check_reviewer_git() {
           done
           [ -z "$bad" ] && [ "$detach" = 0 ] && bad="worktree add without --detach"
           local wp
-          wp=$(al_join "$path" "$SEG_DIR")
+          wp=$(al_join "$path" "$base")
           if [ -z "$bad" ] && { [ -z "$path" ] || [ "$wp" = UNKNOWN ] || ! reviewer_may_write "$wp/x"; }; then
             bad="worktree add outside a temp folder"
           fi ;;

@@ -292,13 +292,20 @@ hook 2 "reviewer writes a file via the shell" "$(bash_in 'echo x > src/a.ts' "$R
 hook 0 "reviewer writes to /tmp" "$(bash_in 'git diff main > /tmp/diff.txt' "$REPO" cold-reviewer)"
 hook 2 "reviewer commits" "$(bash_in 'git commit -am x' "$REPO" cold-reviewer)"
 # The reviewer's git is read-only, apart from fetch and a temp worktree.
+git -C "$REPO" worktree add -q --detach "$WORK/cr-det" HEAD 2>/dev/null
+git -C "$REPO" worktree add -q --detach "$WORK/a/cr-det2" HEAD 2>/dev/null
+git -C "$REPO" worktree add -q -b feat "$WORK/feat" HEAD 2>/dev/null
+# git reads a worktree path from the -C folder, not the shell's.
+hook 2 "reviewer removes a branch worktree named from -C" "$(bash_in "git -C $REPO worktree remove --force ../feat" "$WORK/a/cr-det2" cold-reviewer)"
+hook 2 "reviewer adds a worktree in the repo named from -C" "$(bash_in "git -C $REPO worktree add --detach wt HEAD" "$WORK/a/cr-det2" cold-reviewer)"
+hook 0 "reviewer removes its worktree named from -C" "$(bash_in "git -C $REPO worktree remove --force ../cr-det" "$WORK/a/cr-det2" cold-reviewer)"
 for c in "git pull" "git checkout ." "git checkout -f main" "git switch -C main" "git branch -D loop/x" "git branch newname" \
   "git update-ref refs/heads/main HEAD" "git config core.hooksPath /tmp/x" "git remote set-url origin x" "git add -A" \
   "git fetch origin main:main" "git worktree add $REPO/wt HEAD" "git worktree add -b x /tmp/cr-wt2" "git worktree remove $REPO/wt" "git worktree remove ../loop-goal-task-1" "git worktree remove /tmp/loop-goal-task-1" "git worktree prune --reason x" "git tag v1" "git co main" "git -C /tmp/x checkout main"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
 for c in "git status" "git log --oneline -5" "git diff main...HEAD" "git show HEAD:README.md" "git fetch origin" "git fetch --show-forced-updates origin" "git branch -a" "git branch --list 'loop/*'" \
-  "git branch --show-current" "git config --get remote.origin.url" "git remote -v" "git worktree list" "git worktree add --detach /tmp/cr-wt HEAD" "git rev-parse HEAD" "git ls-files" "git worktree remove --force /tmp/cr-wt" "git worktree prune" "git fetch -t origin" "git fetch --prefetch origin"; do
+  "git branch --show-current" "git config --get remote.origin.url" "git remote -v" "git worktree list" "git worktree add --detach /tmp/cr-wt HEAD" "git rev-parse HEAD" "git ls-files" "git worktree remove --force $WORK/cr-det" "git worktree prune" "git fetch -t origin" "git fetch --prefetch origin"; do
   hook 0 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
 hook 0 "author still runs git pull" "$(bash_in "git pull" "$REPO" author)"
@@ -325,7 +332,8 @@ for c in "git worktree add /tmp/cr-x -B main HEAD~1" "git worktree add /tmp/cr-x
   "GIT_TRACE=notes.md git status" "HOME=/tmp/cr git status" "XDG_CONFIG_HOME=/tmp/cr git status" "git fetch --set-upstream origin main" \
   "git ls-remote --u=x /tmp/r" "SSH_ASKPASS=x git fetch" \
   "git fetch --stdin origin" "git fetch --depth=1 origin" "git fetch --deepen=2 origin" "git fetch --shallow-since=2020-01-01 origin" "git fetch --shallow-exclude=main origin" \
-  "git fetch --st origin" "git fetch -pP origin" "git fetch -P origin" "git fetch -fp origin" "git fetch --prun origin" "git fetch --un origin" "git fetch --de=1 origin" "git fetch --force --tags origin" "git fetch -ft origin"; do
+  "git fetch --st origin" "git fetch -pP origin" "git fetch -P origin" "git fetch -fp origin" "git fetch --prun origin" "git fetch --un origin" "git fetch --de=1 origin" "git fetch --force --tags origin" "git fetch -ft origin" "git fetch --set origin main" "git fetch --set- origin main" "git fetch --se origin main" \
+  "git worktree remove --force $WORK/loop-goal-task-2/." "git worktree remove --force $WORK/no-such-wt" "git worktree remove --force $REPO"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
 for c in "git grep --recurse-submodules foo" "git ls-files --recurse-submodules" "git log --output-indicator-new=+ -1" "git ls-remote origin" "git ls-remote https://example.com/o/r refs/pull/9/head" "git ls-remote --sort=version:refname --tags origin" "PAGER=cat git log -1" "GIT_PAGER= git log -1" "GIT_TRACE=1 git status" "git ls-files --exclude-standard" "git diff --text HEAD" "GIT_PAGER=cat git log -1" "git -c color.ui=never log -1" "git worktree add -d /tmp/cr-x HEAD" "git branch --list --sort=refname 'loop/*'" "git tag --list 'v*'" "git branch -a"; do
