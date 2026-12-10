@@ -36,17 +36,18 @@ Orca's local MCP server also has `get_current_task` and `update_task_status`, fo
 
 1. **Workspace.** `list_workspaces`. Display IDs use the workspace's slug, such as `CUT-42`.
 2. **Labels.** `list_labels` and look for: `goal`, `needs-human`, `loop-read`, `follow-up`, `main-fix`, `loop-owned`, `blocked`. The MCP server can't create labels, so put any that are missing in the intake batch for the human to create in Orca. Outside an interactive session, the "Confirm goal setup" decision lists them in What to do; it is found by its title like every decision (below), so it needs no label. Nothing is authored until every label exists.
-3. **Settings.** Write the label IDs and the decider's user ID into the settings, so no later step has to look them up.
-4. **Automations.** Two workspace settings move tasks on their own: **auto in review on PR open** (off by default) sets a task to `IN_REVIEW` when a non-draft PR linked to it opens, and **auto close on merge** (on by default) sets it to `DONE` when its last open PR merges, and back to `IN_REVIEW` if a PR is reopened. Both match what the loop would write, so leave them as they are. Read them as claims like any other status: the repo host still wins.
+3. **Label the goal task.** If the goal task was created before the labels existed, add `goal` to it as soon as they do, before anything else is assigned. Until then, recognise it as the one task whose title starts `Goal:`.
+4. **Settings.** Write the label IDs and the decider's user ID into the settings, so no later step has to look them up.
+5. **Automations.** Two workspace settings move tasks on their own: **auto in review on PR open** (off by default) sets a task to `IN_REVIEW` when a non-draft PR linked to it opens, and **auto close on merge** (on by default) sets it to `DONE` when its last open PR merges, and back to `IN_REVIEW` if a PR is reopened. Both match what the loop would write, so leave them as they are. Read them as claims like any other status: the repo host still wins.
 
 ## The goal
 
 - **Project:** one per goal, named for the goal, and holding nothing else. Every item of the goal goes in it, so the project replaces the goal's label. Its description holds the round log (below). To file the goal under a larger effort, put its project in that effort's initiative rather than reusing an existing project.
-- **Goal task:** one task in the project with the `goal` label. This is the goal item: its description holds the goal statement and the **Done when** checks, and it is where the human edits them. Its status is the run's status: `IN_PROGRESS` while the run works, `DONE` once done. Write any other stop reason as the description's first line, such as `run: waiting (2026-12-10 09:40)`, and clear it when the run resumes.
+- **Goal task:** one task in the project titled `Goal: <the goal>`, with the `goal` label. This is the goal item: its description holds the goal statement and the **Done when** checks, and it is where the human edits them. Its status is the run's status: `IN_PROGRESS` while the run works, `DONE` once done. Write any other stop reason as the description's first line, such as `run: waiting (2026-12-10 09:40)`, and clear it when the run resumes.
 
 ## Task items
 
-**The goal's tasks** are the project's tasks except the goal task (label `goal`) and the decisions (title starting `Decision:`). Neither is ever assigned to an author, set ready, or counted where `LOOP.md` lists or counts the goal's tasks. Work the human wants later but outside this goal goes in no project, or in a project the human names, never in the goal's project.
+**The goal's tasks** are the project's tasks except the goal task (label `goal`, title starting `Goal:`) and the decisions (title starting `Decision:`). Neither is ever assigned to an author, set ready, or counted where `LOOP.md` lists or counts the goal's tasks. Work the human wants later but outside this goal goes in no project, or in a project the human names, never in the goal's project.
 
 
 - `create_task` with `workspaceId`, `projectId`, `title`, `description` and `status: TODO`. It takes no labels or assignee, so set those with `update_task` straight after.
@@ -97,7 +98,7 @@ A decision is a task in the goal's project:
 - To ask a follow-up question on an unclear answer, in one `update_task` write the question in the log and set it back to `TODO`. Leave their answer where it is: it is the record of what they said.
 - An answer the human gave in an interactive session goes under `## Answer` as `Answered by the human in this session (<date>): "<their words>"`, written in the same `update_task` that sets the decision to `DONE`. This is the one time the loop writes under `## Answer`, so the reader finds the answer there like any other.
 
-Orca notifies an assignee when a task is assigned to them **(unverified)**. If the human hasn't confirmed they get these, notify as the settings say.
+Orca's source has no notification for an assignment or a status change (its app notifies only of workspace invitations), and the loop usually writes as the human's own account anyway. So notify as the settings say, and at intake ask the human how they want to hear about decisions: the tracker-notification default doesn't work in Orca.
 
 ## Dependencies and the open-blocker check
 
@@ -134,7 +135,7 @@ An author's log lines carry its owner ID, so the parent's and the human's lines 
 
 ## PRs
 
-Orca's GitHub app links a PR to a task when the task's display ID appears in the PR's title or head branch, case-insensitively, as long as the prefix matches the workspace's slug. It searches the title followed by the branch, and a PR links to one task: the last display ID it finds. So end every task branch with the task's display ID after a `/`, such as `loop/<goal>/cut-42`, and it wins over anything in the title. Two traps: a goal slug that reads as a display ID (`cut-2fa` reads as `CUT-2`) links the PR to the wrong task, so keep the workspace's slug followed by a hyphen and a digit out of goal slugs; and a hyphen just before the ID (`loop-cut-42`) makes it part of a longer slug that doesn't match, so the PR links to nothing. Name other tasks, such as a follow-up's origin, in the PR body, which Orca doesn't read for links. `get_task` then lists the PR under `pullRequests` with its number, URL, status, review status, head branch and draft flag. That link is a claim: check the PR on the repo host before you act.
+Orca's GitHub app links a PR to a task when the task's display ID appears in the PR's title or head branch, case-insensitively, as long as the prefix matches the workspace's slug. A PR links to one task, and when the title and branch name several, which one it ends up on isn't defined. So a PR's title and branch name only its own task: end the branch with the task's display ID after a `/`, such as `loop/<goal>/cut-42`, and after opening the PR check that `get_task` lists it. Two traps: a goal slug that reads as a display ID (`cut-2fa` reads as `CUT-2`) links the PR to the wrong task, so keep the workspace's slug followed by a hyphen and a digit out of goal slugs; and a hyphen just before the ID (`loop-cut-42`) makes it part of a longer slug that doesn't match, so the PR links to nothing. Name other tasks, such as a follow-up's origin, in the PR body, which Orca doesn't read for links. `get_task` then lists the PR under `pullRequests` with its number, URL, status, review status, head branch and draft flag. That link is a claim: check the PR on the repo host before you act.
 
 ## The STATUS block
 

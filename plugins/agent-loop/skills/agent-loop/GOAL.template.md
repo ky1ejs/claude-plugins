@@ -46,7 +46,7 @@ When you write `GOAL.md`, follow each value with its source in square brackets: 
 - Tracker guide: `trackers/<tool>.md` beside LOOP.md, if one matches the tool. **infer** from the tool. Read it before the fields below: it says what each one normally is in that tool. **default:** none, and LOOP.md's fallbacks
 - Label for each goal's items. **default:** the goal's slug
 - Dependency relation type. **infer** from the tool, e.g. blocked by and blocks
-- Status mapping onto ready, blocked, in progress, in review, done. **infer** from the tool's statuses, then **confirm** on the first goal
+- Status mapping onto ready, blocked, in progress, in review, done, and cancelled by a decision. **infer** from the tool's statuses, then **confirm** on the first goal
 - Where loop state goes: custom field names, or the description line. **infer**: custom fields if the project has them
 - Who decides: the person decisions are assigned to (DECISIONS.md). **default:** the human who started the run, as their user in the tool
 - Assign tasks to, while an author works them: the agent's user in the tool, such as a bot, app or integration user. **infer** from the tool's members. **default:** if there is none, the `loop-owned` label, with the assignee left alone

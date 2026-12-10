@@ -39,7 +39,7 @@ A decision is an issue in the same team:
 - **Labels:** `needs-human` and the goal's slug.
 - **Assignee:** the decider.
 - **Not a sub-issue** of the goal issue, so it doesn't count as goal work.
-- **Blocks:** a `blocks` relation to each blocked task (below).
+- **Blocks:** a `blocks` relation to each blocked task (below). A decision that blocks only a **Done when** check blocks the goal issue.
 - **Answer field:** "Reply in a comment, then move this issue to Done."
 
 **Reading the answer.** Answered means a state of type `completed`. The answer is the newest comment that doesn't start with `[loop]` (or the human's words in an `[loop] Answered by the human in this session` comment, if that came later). A state of type `canceled`, or `completed` with no such comment, is closed with no answer: move it back to the ready state, as `DECISIONS.md` says.

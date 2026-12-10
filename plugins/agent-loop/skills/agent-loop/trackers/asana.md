@@ -32,7 +32,7 @@ A **project** per goal, named for the goal:
 
 ## Task items
 
-Tasks in the project, created in the Ready section, tagged with the goal's slug and size. Follow-ups are also tagged `follow-up`, and depend on their origin task.
+Tasks in the project, created in the Ready section, tagged with the goal's slug and size. Follow-ups are also tagged `follow-up`, and depend on their origin task. Work the human wants later but outside this goal goes in another project, never this one, since the STATUS listing reads the whole project.
 
 ## Comments
 

@@ -39,7 +39,7 @@ A decision is an issue in the same project:
 - **Labels:** `needs-human` and the goal's slug.
 - **Assignee:** the decider, by account ID (`lookupJiraAccountId`).
 - **Not a child** of the epic, so it doesn't count as goal work.
-- **Blocks:** a Blocks link from the decision to each blocked task (below).
+- **Blocks:** a Blocks link from the decision to each blocked task (below). A decision that blocks only a **Done when** check blocks the epic.
 - **Answer field:** "Reply in a comment, then move this issue to Done."
 
 **Reading the answer.** Answered means a status in the Done category with an ordinary resolution (Done, not Won't Do). The answer is the newest comment that doesn't start with `[loop]` (or the human's words in an `[loop] Answered by the human in this session` comment, if that came later). Won't Do, Duplicate or a Done status with no such comment is closed with no answer: transition it back to To Do, as `DECISIONS.md` says.
@@ -53,7 +53,7 @@ The Blocks link's direction is the trap here: an issue link has an inward and an
 1. **Link:** create a link of type Blocks between the blocker and the blocked task.
 2. **Read it back** from the blocked task (`getJiraIssue`, field `issuelinks`): it must show the blocker under "is blocked by". If it shows "blocks", delete the link and create it the other way round.
 
-Write down in the settings which way round the first link that read back correctly was created, and create every later link the same way.
+Read every link back this way, every time: don't rely on the direction that worked last time, since the settings are locked after intake and can't record it.
 
 - **Open blocker:** a linked "is blocked by" issue whose status category isn't Done. Jira doesn't clear a link when its blocker closes, so check the category every time. A decision is the exception: it blocks until it carries `loop-read`, whatever its status (`DECISIONS.md`).
 

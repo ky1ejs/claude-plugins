@@ -73,7 +73,7 @@ The human replied "Lets go with A for now. Register a task to come back to this 
 
 - **Link** (task blocked by blocker): `gh api repos/<owner>/<repo>/issues/<blocked-number>/dependencies/blocked_by -F issue_id=<blocker-id>`.
 - **Unlink:** `gh api -X DELETE repos/<owner>/<repo>/issues/<blocked-number>/dependencies/blocked_by/<blocker-id>`.
-- **Read:** `gh api repos/<owner>/<repo>/issues/<number>/dependencies/blocked_by --jq '.[] | {number, state}'`.
+- **Read:** `gh api repos/<owner>/<repo>/issues/<number>/dependencies/blocked_by --jq '.[] | {number, state, labels: [.labels[].name]}'`.
 - **Open blocker:** a blocked-by issue whose state is open. A closed blocker stays in the list. The issue's `issue_dependencies_summary.blocked_by` counts only open blockers, and `total_blocked_by` counts all of them (seen on `ky1ejs/pr-bar` issue 32). A decision is the exception: it blocks until it carries `loop-read`, open or closed (`DECISIONS.md`).
 - A blocker closed as not planned also stops blocking. For a decision, that is an unanswered close: reopen it, which blocks again.
 
