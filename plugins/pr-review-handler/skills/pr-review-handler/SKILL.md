@@ -20,7 +20,7 @@ allowed-tools:
 
 Systematically processes PR review comments: assesses each piece of feedback, creates a coherent action plan, implements changes, and responds to reviewers.
 
-This skill is the **action** half of a two-step workflow: `pr-reviewer` *records* feedback as inline comments on the PR (the paper trail), and this skill *actions* those posted comments. It works only from feedback that already exists on GitHub — Step 1 fetches it. If the user describes review points that aren't posted on the PR yet, don't fix them from that description; have them run `pr-reviewer` first so the feedback is recorded, then run this skill on the result.
+This skill is the **action** half of a two-step workflow: the `cold-review` skill *records* feedback as inline comments on the PR (the paper trail), and this skill *actions* those posted comments. It works only from feedback that already exists on GitHub — Step 1 fetches it. If the user describes review points that aren't posted on the PR yet, don't fix them from that description; have them run a review first (the `cold-review` skill, or any reviewer that posts on the PR) so the feedback is recorded, then run this skill on the result.
 
 ---
 

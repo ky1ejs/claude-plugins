@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Stub `gh` for pr-reviewer evals.
+# Stub `gh` for cold-review evals.
 #
 # Serves a fixture PR instead of hitting a real GitHub host, and records every
 # posted review so an eval can assert that the run actually posted rather than
@@ -61,7 +61,8 @@ while [[ $# -gt 0 ]]; do
     --jq) JQ_EXPR="$2"; shift 2 ;;
     --input) INPUT="$2"; shift 2 ;;
     -f|-F) shift 2 ;;
-    --paginate|--method|-X) shift ;;
+    --method|-X) shift 2 ;;
+    --paginate) shift ;;
     -*) shift ;;
     *) [[ -z "$ENDPOINT" ]] && ENDPOINT="$1"; shift ;;
   esac

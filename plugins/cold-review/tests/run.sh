@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Tests for build-review.sh, against the evals' stub gh and notifier fixture.
+# Run from anywhere: plugins/cold-review/tests/run.sh
+set -u
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+SKILL="$HERE/../skills/cold-review"
+BUILD="$SKILL/build-review.sh"
+HEAD_SHA=9f2c1ab77e4d0b3c5a61e8f0d42b9c73aa15e6d8
+URL=https://github.acme-corp.com/acme/relay/pull/482
+
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+export PATH="$SKILL/evals/fixtures/bin:$PATH"
+export GH_FIXTURE_DIR="$SKILL/evals/fixtures/notifier"
+export GH_CALL_LOG="$T/calls.log"
+export GH_REVIEW_LOG="$T/posted.json"
+export GH_EXPECT_HOST=github.acme-corp.com
+
+pass=0
+fail=0
+# expect <name> <actual> <wanted>
+expect() {
+  if [ "$2" = "$3" ]; then
+    pass=$((pass + 1)); echo "ok   $1"
+  else
+    fail=$((fail + 1)); echo "FAIL $1: got '$2', wanted '$3'"
+  fi
+}
+# build <findings> <out> [head-sha]: runs build-review.sh, keeps stdout in
+# $T/out and stderr in $T/err, and prints the exit code.
+build() {
+  bash "$BUILD" "$URL" "$1" "$T/summary.md" "$2" ${3:+"$3"} >"$T/out" 2>"$T/err"
+  echo $?
+}
+has() { if grep -Eq -- "$1" "$2"; then echo yes; else echo no; fi; }
+exists() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
+
+printf 'Summary.\n<!-- loop-review: {"verdict": "changes needed", "blocking": 1, "nonblocking": 0} -->\n' >"$T/summary.md"
+cat >"$T/findings.json" <<'JSON'
+[
+  {"path": "src/notifier.ts", "line": 23, "body": "**blocking** · security: injection", "confidence": 90, "category": "security"},
+  {"path": "src/notifier.ts", "line": 30, "start_line": 29, "body": "**blocking** · resource: release in finally"},
+  {"path": "src/notifier.ts", "line": 999, "body": "not in the diff"}
+]
+JSON
+
+# A good build: drops the bad anchor, keeps the rest, writes COMMENT, prints the post command.
+expect "builds with a valid anchor" "$(build "$T/findings.json" "$T/review.json" "$HEAD_SHA")" 0
+expect "event is COMMENT" "$(jq -r .event "$T/review.json")" COMMENT
+expect "pinned to the head commit" "$(jq -r .commit_id "$T/review.json")" "$HEAD_SHA"
+expect "keeps the two anchored findings" "$(jq '.comments | length' "$T/review.json")" 2
+expect "keeps a range start" "$(jq '.comments[1].start_line' "$T/review.json")" 29
+expect "drops fields the API doesn't take" "$(jq '.comments[0] | has("confidence")' "$T/review.json")" false
+expect "reports the dropped anchor" "$(has 'src/notifier.ts:999' "$T/err")" yes
+expect "body keeps the verdict line" "$(jq -r .body "$T/review.json" | grep -c '^<!-- loop-review: ')" 1
+expect "posts nothing itself" "$(has '/reviews' "$T/calls.log")" no
+expect "prints the post command" "$(has '^gh api --hostname github.acme-corp.com -X POST repos/acme/relay/pulls/482/reviews --input /' "$T/out")" yes
+
+# The printed command posts the file as built.
+eval "$(cat "$T/out")" >/dev/null 2>&1
+expect "the printed command posts the review" "$(jq -r .event "$T/posted.json")" COMMENT
+
+# A head that moved since the review.
+expect "stops when the head moved" "$(build "$T/findings.json" "$T/moved.json" deadbeef)" 1
+expect "writes nothing when the head moved" "$(exists "$T/moved.json")" no
+expect "says to review the new commits" "$(has 'Review the new commits' "$T/err")" yes
+
+# Every anchor bad.
+echo '[{"path": "nope.ts", "line": 1, "body": "x"}]' >"$T/allbad.json"
+expect "refuses when every anchor fails" "$(build "$T/allbad.json" "$T/allbad-review.json")" 1
+expect "writes nothing when every anchor fails" "$(exists "$T/allbad-review.json")" no
+ALLOW_NO_COMMENTS=1 bash "$BUILD" "$URL" "$T/allbad.json" "$T/summary.md" "$T/allbad-review.json" >/dev/null 2>&1
+expect "ALLOW_NO_COMMENTS builds a summary-only review" "$(jq '.comments | length' "$T/allbad-review.json")" 0
+
+# No findings at all is a clean review, not an error.
+echo '[]' >"$T/none.json"
+expect "builds a review with no findings" "$(build "$T/none.json" "$T/none-review.json")" 0
+expect "a review with no findings is COMMENT" "$(jq -r .event "$T/none-review.json")" COMMENT
+
+# Bad input.
+echo 'not json' >"$T/broken.json"
+expect "stops on findings that aren't JSON" "$(build "$T/broken.json" "$T/broken-review.json")" 1
+expect "stops without an output file" "$(bash "$BUILD" "$URL" "$T/findings.json" "$T/summary.md" >/dev/null 2>&1; echo $?)" 1
+expect "stops on a URL that isn't a PR" "$(bash "$BUILD" https://github.acme-corp.com/acme/relay/issues/1 "$T/findings.json" "$T/summary.md" "$T/x.json" >/dev/null 2>&1; echo $?)" 1
+
+# Wrong host fails like an unauthenticated one.
+expect "stops when gh isn't signed in to the host" "$(bash "$BUILD" https://github.com/acme/relay/pull/482 "$T/findings.json" "$T/summary.md" "$T/gh.json" 2>&1 >/dev/null | grep -c 'not authenticated for github.com')" 1
+
+echo
+echo "$pass passed, $fail failed"
+[ "$fail" = 0 ]

@@ -18,8 +18,5 @@
     "merge-gate",
     "hooks"
   ],
-  "agents": [
-    "./claude/agents/cold-reviewer.md"
-  ],
   "commands": "./claude/commands/"
 }

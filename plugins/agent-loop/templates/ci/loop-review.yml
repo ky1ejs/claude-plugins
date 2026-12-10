@@ -5,7 +5,7 @@
 # review with a "loop-review:" marker, well formed or not, the same selection
 # as harness/review-verdict.sh. A badly formed marker fails the check rather
 # than falling back to an older verdict. The marker is
-# <!-- loop-review: {...} --> (REVIEW.md: Summary comment). Plain PR comments never count. Success needs all of:
+# <!-- loop-review: {...} --> (cold-review plugin, REVIEW.md: Summary). Plain PR comments never count. Success needs all of:
 #   - "ok to merge" with 0 blocking findings;
 #   - the review is on the head commit, or on a commit whose changes against
 #     the base branch are the same (a rebase that changed nothing in the PR);

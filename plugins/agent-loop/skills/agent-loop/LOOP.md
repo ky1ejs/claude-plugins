@@ -9,7 +9,7 @@ Progress lives in the team's work management tool (the tracker: Orca, Linear, Ji
 | Where | Holds |
 |---|---|
 | `LOOP.md` | How to run (this file). Reused across goals. |
-| `REVIEW.md` | The brief every cold reviewer gets. Reused across goals. |
+| `REVIEW.md` | The brief every cold reviewer gets, in the `cold-review` skill from the `cold-review` plugin. Reused across goals. |
 | `GOAL.template.md` | Your checklist of what a run needs, and where each answer normally comes from. Reused across goals. |
 | `DECISIONS.md` | What a decision holds, when to raise one, and how to read, record and unblock on the answer. Reused across goals. |
 | `trackers/<tool>.md` | How one tracker holds the loop: items, links, statuses, loop state, comments, decisions, assignment. Read only the one for the tool `GOAL.md` names. You read it, and give it to every author you start. |
@@ -31,6 +31,8 @@ When the tracker or the repo host disagrees with your context, they win. When th
 In this file, **CI** on a PR means its checks other than the `loop-review` status and the `loop-review-verdict` job that sets it. Both come from `templates/ci/loop-review.yml` and only mirror the latest cold review's verdict: the status fails on every head that no review has cleared yet, and the job's runs can be cancelled as new review events arrive. Read the review itself, as the review cases in step 5 say. Never count a red `loop-review` or a failed or cancelled `loop-review-verdict` as failing CI, toward escalation, or as something for an author to fix.
 
 ## Starting a run
+
+The loop's reviews come from the `cold-review` skill, which ships in the separate `cold-review` plugin. If that skill isn't available to you, stop before intake and ask the human to install the plugin: a loop without it has no cold review, and the merge gate never passes.
 
 Start the parent under something that keeps it taking turns until the goal is met, such as the agent's goal command or a stop hook. The plugin README shows the start command for each agent it supports. The condition to give it:
 
@@ -166,7 +168,7 @@ If the author's harness gives it no tracker tool, write its part for it: in prog
 
 ### 7. Fresh agent does cold adversarial review
 
-Start a new subagent on the strong tier that has never seen the task's work. Give it `REVIEW.md`, the task's acceptance criteria, the PR, and the repo's agent guidance. Never give it the author's brief, report or reasoning: the point is a reader who only has what the PR shows.
+Start a new subagent on the strong tier that has never seen the task's work, using the `cold-reviewer` agent where your agent has it. Tell it to use the `cold-review` skill and follow its `REVIEW.md`, that an agent loop started it, and give it the task's acceptance criteria, the PR, and the repo's agent guidance. Never give it the author's brief, report or reasoning: the point is a reader who only has what the PR shows.
 
 It runs the tests itself and posts one review on the PR with inline comments. The review's body is the summary, and it ends with the machine-readable `loop-review` line that `REVIEW.md` defines. Read the verdict and counts from that line in the PR's reviews on the repo host, not from the reviewer's report and not from plain PR comments. The verdict covers the commit the review was on. If the line is missing or won't parse, treat the review as no verdict, not as zero findings, and run the review again.
 

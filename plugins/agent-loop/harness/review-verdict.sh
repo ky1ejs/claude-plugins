@@ -3,7 +3,7 @@
 #
 # The cold reviewer ends its review's body with
 #   <!-- loop-review: {"verdict": "ok to merge", "blocking": 0, "nonblocking": 1} -->
-# (REVIEW.md: Summary comment). This script reads the PR's reviews, never its
+# (cold-review plugin, REVIEW.md: Summary). This script reads the PR's reviews, never its
 # plain comments, takes the newest review with a "loop-review:" marker, well
 # formed or not (so a reviewer's badly formed line is still the latest
 # review), and checks:

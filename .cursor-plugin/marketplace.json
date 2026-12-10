@@ -5,7 +5,7 @@
   },
   "metadata": {
     "description": "Plugins for coding agents: skills every agent reads, with thin manifests and hooks for Claude Code, Codex and Cursor",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "pluginRoot": "plugins"
   },
   "plugins": [
@@ -68,27 +68,28 @@
       ]
     },
     {
-      "name": "pr-reviewer",
-      "source": "pr-reviewer",
-      "description": "Thoroughly reviews a GitHub PR and posts inline review comments on the specific lines with feedback; supports GitHub Enterprise and feeds pr-review-handler",
-      "version": "1.1.1",
+      "name": "cold-review",
+      "source": "cold-review",
+      "description": "Cold adversarial review of a GitHub PR, on github.com or GitHub Enterprise: a reviewer with no knowledge of how the change was written runs the tests, tries to break it, and posts one comment-only review with confidence-filtered inline comments and a machine-readable verdict for pr-review-handler or an agent loop",
+      "version": "1.0.0",
       "author": {
         "name": "Kyle Satti",
         "url": "https://github.com/ky1ejs"
       },
-      "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/pr-reviewer",
-      "repository": "https://github.com/ky1ejs/claude-plugins",
+      "homepage": "https://github.com/ky1ejs/kstack/tree/main/plugins/cold-review",
+      "repository": "https://github.com/ky1ejs/kstack",
       "keywords": [
         "github",
         "pull-request",
-        "code-review"
+        "code-review",
+        "adversarial-review"
       ]
     },
     {
       "name": "pr-review-handler",
       "source": "pr-review-handler",
       "description": "Processes PR review comments by assessing feedback, planning actions, implementing changes, and responding to reviewers",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "author": {
         "name": "Kyle Satti",
         "url": "https://github.com/ky1ejs"
