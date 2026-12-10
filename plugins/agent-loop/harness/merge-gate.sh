@@ -7,7 +7,8 @@
 #     (unless GOAL.md says "- require-ci: no")
 #   - the base branch's latest commit has no failed checks, unless the PR is
 #     the fix for a red main: it carries the main-fix label and every check
-#     failing on main has passed on the PR's head (LOOP.md: Watching main)
+#     failing on main has passed on the PR's head, matched by check name
+#     (LOOP.md: Watching main)
 #   - the latest review's loop-review line says "ok to merge" with 0 blocking,
 #     and covers the PR's current changes (review-verdict.sh)
 #   - no review thread is unresolved
