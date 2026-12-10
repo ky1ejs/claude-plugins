@@ -102,9 +102,9 @@ Then review the new commits the same way as above.
 You may be started for a delta check instead of a full review. It is for the round after a review that found nothing blocking, where the author fixed or answered its non-blocking findings with a small change. It confirms those fixes without reading the whole PR again.
 
 1. **Fetch the PR** as in step 1, and read the earlier review: its findings, the replies on each thread, and the commit it was on.
-2. **Check the delta check fits.** Stop and report "needs a full review", posting nothing, if any of these holds: the earlier review had a blocking finding; the PR's own changes since that review add or delete a file or change more than 40 lines; or they change behaviour no finding asked for. When the branch was rebased in between, compare the PR's changes against the base branch at each commit, not the two commits directly, so main's changes don't count.
+2. **Check the delta check fits.** Stop and report "needs a full review", posting nothing, if any of these holds: the earlier review had a blocking finding; the PR's own changes since the last full review add or delete a file or change more than 40 lines; or they change behaviour no finding asked for. When the branch was rebased in between, compare the PR's changes against the base branch at each commit, not the two commits directly, so main's changes don't count.
 3. **Check each fix** does what its finding asked, and each dispute: withdraw a finding the author's evidence disproves, on its thread. Read the changed lines for a bug, a broken test or a security problem, and run the tests that cover the changed files.
-4. **Raise only blocking findings**, inline as usual. Anything else you notice goes in the summary as a suggestion. It opens no thread, so it starts no further round.
+4. **Raise only blocking findings**, inline as usual. Anything else you notice goes in the summary as a suggestion. A suggestion isn't a finding: it opens no thread, isn't counted in `nonblocking`, and the author may take it or leave it, so it starts no further round.
 5. **Post one review** as in steps 7 and 8, its summary short: what you checked, the commands and exit codes, and the `loop-review` line with `"scope": "delta"`. Its counts are the findings still open, so a check that confirms every fix posts `ok to merge` with 0 and 0.
 
 ## Rules

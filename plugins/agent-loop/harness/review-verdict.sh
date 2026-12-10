@@ -86,8 +86,8 @@ if ! verdict=$(printf '%s' "$line" | jq -ce '
     select((.verdict == "ok to merge" or .verdict == "changes needed")
       and (.blocking | type == "number" and . >= 0)
       and (.nonblocking | type == "number" and . >= 0)
-      and ((.scope // "full") | . == "full" or . == "delta"))
-    | {verdict, blocking, nonblocking, scope: (.scope // "full")}' 2>/dev/null) || [ -z "$verdict" ]; then
+      and ((if has("scope") then .scope else "full" end) | . == "full" or . == "delta")
+    ) | {verdict, blocking, nonblocking, scope: (if has("scope") then .scope else "full" end)}' 2>/dev/null) || [ -z "$verdict" ]; then
   echo "review-verdict: PR $number's latest loop-review line won't parse (review_id $(printf '%s' "$latest" | jq '.id')): $line" >&2
   exit 1
 fi

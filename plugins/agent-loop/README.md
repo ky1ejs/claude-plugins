@@ -152,7 +152,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 3. Parsed review verdict
 
-**Rule.** The loop reads the verdict and counts from the machine line at the end of the reviewer's review body, `<!-- loop-review: {"verdict": …, "blocking": N, "nonblocking": N} -->`, on the repo host, never from the reviewer's report. Only reviews count, never plain PR comments, and the verdict covers only the commit it was posted on: if the PR's changes differ by merge time, the review runs again. A missing or unparseable line counts as no verdict and the review runs again.
+**Rule.** The loop reads the verdict and counts from the machine line at the end of the reviewer's review body, `<!-- loop-review: {"verdict": …, "blocking": N, "nonblocking": N} -->`, with `"scope": "delta"` added on a delta check, on the repo host, never from the reviewer's report. Only reviews count, never plain PR comments, and the verdict covers only the commit it was posted on: if the PR's changes differ by merge time, the review runs again. A missing or unparseable line counts as no verdict and the review runs again.
 
 **Script.** `harness/review-verdict.sh <pr> [dir] [owner/repo]`, used by the merge gate and the done check. With `- reviewer-login: <login>` in `GOAL.md`, only that account's reviews count.
 
@@ -181,7 +181,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 6. Failure and review-cycle limits
 
-**Rule.** A task stops and asks the human after 3 failed tries or 3 full cold reviews with blocking findings still open (limits from `GOAL.md`). Once only non-blocking findings are left, a cheap delta check confirms the fixes and doesn't count toward the review limit; LOOP.md step 8 says when a change needs a full review instead. A failed try is an author approach that failed, an author that died without pushing, or a reviewer that posted no countable review, each recorded in a task comment.
+**Rule.** A task stops and asks the human after 3 failed tries, or after 3 full cold reviews when the next check would be another full review: blocking findings are still open, the latest line won't parse, or the changes need one (limits from `GOAL.md`). Once only non-blocking findings are left, a delta check confirms the fixes and doesn't count toward the review limit; LOOP.md step 8 says when a change needs a full review instead. A failed try is an author approach that failed, an author that died without pushing, or a reviewer that posted no countable review, each recorded in a task comment.
 
 **Script.** `harness/subagent-gate.sh` (planned, not built yet) reads the task's `loop-state` (`tries`, `review_cycle`) from the tracker and the latest verdict from `review-verdict.sh`, and refuses to start another author or reviewer on a task at a limit as LOOP.md's "Limits" defines it: `tries` at the failure limit, or `review_cycle` (full reviews only) at its limit when the next check would be another full review. An author still answering non-blocking findings is let through. The author owns its task's status and stage, but only the parent writes these two counts, so an author can't reset its own limit. A hook can't tell which agent wrote a tracker field, so that split rests on the brief.
 
