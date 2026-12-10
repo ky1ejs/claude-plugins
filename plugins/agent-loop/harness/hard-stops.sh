@@ -471,9 +471,16 @@ check_reviewer_git() {
       done ;;
     fetch)
       # --stdin takes refspecs the hook can't see; depth options make the
-      # shared repo shallow.
+      # shared repo shallow; prune and force options delete or move local
+      # refs. git takes any unique start of a long option (--st is --stdin)
+      # and groups short ones (-pP), so match prefixes and any short group
+      # holding -p, -P, -u or -f.
       for a in "$@"; do
-        case "$a" in *:*|--update-head-ok|-u|--prune*|-p|--refmap*|--recurse-submodules*|--std*|--dep*|--dee*|--sha*|--uns*|--refe*) bad=$a ;; esac
+        case "$a" in
+          *:*|--pru*|--refm*|--refe*|--rec*|--st*|--de*|--sha*|--un*|--fo*) bad=$a ;;
+          --*) ;;
+          -*[pPuf]*) bad=$a ;;
+        esac
       done ;;
     config)
       case "${1:-}" in
@@ -497,6 +504,23 @@ check_reviewer_git() {
     worktree)
       case "${1:-}" in
         list) ;;
+        prune)
+          shift
+          for a in "$@"; do
+            case "$a" in -n|--dry-run|-v|--verbose|--expire|--expire=*) ;; -*) bad=$a ;; esac
+          done ;;
+        remove)
+          # Its own worktree in a temp folder, never one the loop made.
+          shift
+          local rpath="" rp
+          for a in "$@"; do
+            case "$a" in -f|--force|-ff) ;; -*) bad=$a ;; *) [ -z "$rpath" ] && rpath=$a ;; esac
+          done
+          rp=$(al_join "$rpath" "$SEG_DIR")
+          if [ -z "$bad" ] && { [ -z "$rpath" ] || [ "$rp" = UNKNOWN ] || ! reviewer_may_write "$rp/x"; }; then
+            bad="worktree remove outside a temp folder"
+          fi
+          case "$(basename "${rpath:-.}")" in "$WORKTREE_PREFIX"*) bad="worktree remove of a loop worktree" ;; esac ;;
         add)
           shift
           # Only a detached worktree: -b, -B, --orphan or no commit at all
@@ -711,11 +735,10 @@ ${val#event=@}" ;;
         if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
           al_add_reason "A merge through the GraphQL API, which the merge gate can't check. Merge with gh pr merge <number>."
         fi
-        if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq 'resolveReviewThread|dismissPullRequestReview|event:[[:space:]]*(APPROVE|REQUEST_CHANGES)'; then
-          al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads."
-        fi
-        if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq 'updatePullRequest|closePullRequest|reopenPullRequest|convertPullRequestToDraft|markPullRequestReadyForReview|(add|remove)(Labels|Assignees)|requestReviews|closeIssue|updateIssue'; then
-          al_add_reason "The cold reviewer only comments: it doesn't update, close or edit the PR or its branch."
+        # The reviewer posts through REST, so its GraphQL calls only read: any
+        # mutation is refused, not just the ones a list could name.
+        if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq '(^|[^A-Za-z0-9_])mutation([^A-Za-z0-9_]|$)'; then
+          al_add_reason "The cold reviewer only comments: its GraphQL calls are queries. It posts reviews and comments through the REST API."
         fi
       fi
     fi
@@ -797,9 +820,17 @@ EOF2
       esac
     fi
   fi
+  if [ "$IS_REVIEWER" = 1 ]; then
+    # An allow-list: the gh commands a review uses. Anything else, such as
+    # pr checkout, pr update-branch, issue close or edit, an alias or an
+    # extension, could change the repo or the PR.
+    case "${1:-}:${2:-}" in
+      api:*|pr:view|pr:diff|pr:checks|pr:list|pr:status|pr:review|pr:comment|issue:view|issue:list|issue:status|issue:comment|repo:view|run:view|run:list|run:watch|workflow:view|workflow:list|release:view|release:list|search:*|auth:status|status:*|help:*|version:*|--version:*|--help:*|:) ;;
+      *) al_add_reason "The cold reviewer only comments: gh ${1:-} ${2:-} isn't one of the gh commands a review uses (api, pr view, diff, checks, list, review and comment, issue and run reads, search)." ;;
+    esac
+  fi
   if [ "$IS_REVIEWER" = 1 ] && [ "${1:-}" = pr ]; then
     case "${2:-}" in
-      merge|close|ready|edit|reopen) al_add_reason "The cold reviewer only comments (gh pr ${2})." ;;
       review)
         case "$all" in *" --approve "*|*" --request-changes "*|*" --approve="*|*" --request-changes="*)
           al_add_reason "The cold reviewer only comments: no approvals or requested changes." ;;
@@ -1273,7 +1304,7 @@ TARGETS_EOF
           if [ "$IS_REVIEWER" = 1 ]; then al_add_reason "The cold reviewer only comments: no git push."; fi
           shift; check_push "$git_dir" "$@" ;;
         worktree)
-          if [ "${2:-}" = remove ]; then shift 2; check_worktree_remove "$git_dir" "$@"; fi
+          if [ "$IS_REVIEWER" = 0 ] && [ "${2:-}" = remove ]; then shift 2; check_worktree_remove "$git_dir" "$@"; fi
           ;;
         clean)
           if [ "$IS_REVIEWER" = 1 ]; then al_add_reason "The cold reviewer only comments (git clean)."; fi

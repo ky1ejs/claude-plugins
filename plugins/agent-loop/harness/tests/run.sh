@@ -294,21 +294,24 @@ hook 2 "reviewer commits" "$(bash_in 'git commit -am x' "$REPO" cold-reviewer)"
 # The reviewer's git is read-only, apart from fetch and a temp worktree.
 for c in "git pull" "git checkout ." "git checkout -f main" "git switch -C main" "git branch -D loop/x" "git branch newname" \
   "git update-ref refs/heads/main HEAD" "git config core.hooksPath /tmp/x" "git remote set-url origin x" "git add -A" \
-  "git fetch origin main:main" "git worktree add $REPO/wt HEAD" "git worktree add -b x /tmp/cr-wt2" "git worktree remove /tmp/wt" "git tag v1" "git co main" "git -C /tmp/x checkout main"; do
+  "git fetch origin main:main" "git worktree add $REPO/wt HEAD" "git worktree add -b x /tmp/cr-wt2" "git worktree remove $REPO/wt" "git worktree remove ../loop-goal-task-1" "git worktree remove /tmp/loop-goal-task-1" "git worktree prune --reason x" "git tag v1" "git co main" "git -C /tmp/x checkout main"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
 for c in "git status" "git log --oneline -5" "git diff main...HEAD" "git show HEAD:README.md" "git fetch origin" "git fetch --show-forced-updates origin" "git branch -a" "git branch --list 'loop/*'" \
-  "git branch --show-current" "git config --get remote.origin.url" "git remote -v" "git worktree list" "git worktree add --detach /tmp/cr-wt HEAD" "git rev-parse HEAD" "git ls-files"; do
+  "git branch --show-current" "git config --get remote.origin.url" "git remote -v" "git worktree list" "git worktree add --detach /tmp/cr-wt HEAD" "git rev-parse HEAD" "git ls-files" "git worktree remove --force /tmp/cr-wt" "git worktree prune" "git fetch -t origin" "git fetch --prefetch origin"; do
   hook 0 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
 hook 0 "author still runs git pull" "$(bash_in "git pull" "$REPO" author)"
 # The reviewer's API writes are reviews and comments only.
 for c in "gh api -X POST repos/o/r/pulls/3/update-branch" "gh api -X PATCH repos/o/r/pulls/3 -f state=closed" "gh api -X PATCH repos/o/r/issues/3 -f state=closed" \
   "gh api -X POST repos/o/r/issues/3/labels -f labels[]=x" "gh api graphql -f query='mutation { updatePullRequestBranch(input: {pullRequestId: \"x\"}) { clientMutationId } }'" \
-  "gh api graphql -f query='mutation { closePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'"; do
+  "gh api graphql -f query='mutation { closePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" \
+  "gh api graphql -f query='mutation { revertPullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" "gh api graphql -f query='mutation{createIssue(input: {}) { clientMutationId } }'" \
+  "gh pr checkout 3" "gh pr update-branch 3" "gh issue close 3" "gh issue edit 3 --add-label x" "gh pr lock 3" "gh pr ready 3" "gh run rerun 1" "gh run download 1" "gh co 3" "gh repo clone o/r"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
-for c in "gh api -X POST repos/o/r/pulls/3/comments/77/replies -f body=ok" "gh api -X POST repos/o/r/issues/3/comments -f body=ok" "gh api -X PATCH repos/o/r/pulls/comments/77 -f body=ok" "gh api repos/o/r/pulls/3" "gh api graphql -f query='query { viewer { login } }'"; do
+for c in "gh api -X POST repos/o/r/pulls/3/comments/77/replies -f body=ok" "gh api -X POST repos/o/r/issues/3/comments -f body=ok" "gh api -X PATCH repos/o/r/pulls/comments/77 -f body=ok" "gh api repos/o/r/pulls/3" "gh api graphql -f query='query { viewer { login } }'" \
+  "gh pr view 3 --json title" "gh pr diff 3" "gh pr checks 3" "gh pr comment 3 -b ok" "gh issue view 3" "gh run view 1 --log" "gh search prs foo" "gh repo view" "gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { pullRequest(number: 3) { title } } }'"; do
   hook 0 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
 hook 0 "author still updates its PR branch through the API" "$(bash_in "gh api -X POST repos/o/r/pulls/3/update-branch" "$REPO" author)"
@@ -321,7 +324,8 @@ for c in "git worktree add /tmp/cr-x -B main HEAD~1" "git worktree add /tmp/cr-x
   "git fetch --upload-pa=x /tmp/r" "git fetch --upl=x /tmp/r" "git grep --open-files=x foo" "git grep --open=x foo" \
   "GIT_TRACE=notes.md git status" "HOME=/tmp/cr git status" "XDG_CONFIG_HOME=/tmp/cr git status" "git fetch --set-upstream origin main" \
   "git ls-remote --u=x /tmp/r" "SSH_ASKPASS=x git fetch" \
-  "git fetch --stdin origin" "git fetch --depth=1 origin" "git fetch --deepen=2 origin" "git fetch --shallow-since=2020-01-01 origin" "git fetch --shallow-exclude=main origin"; do
+  "git fetch --stdin origin" "git fetch --depth=1 origin" "git fetch --deepen=2 origin" "git fetch --shallow-since=2020-01-01 origin" "git fetch --shallow-exclude=main origin" \
+  "git fetch --st origin" "git fetch -pP origin" "git fetch -P origin" "git fetch -fp origin" "git fetch --prun origin" "git fetch --un origin" "git fetch --de=1 origin" "git fetch --force --tags origin" "git fetch -ft origin"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
 for c in "git grep --recurse-submodules foo" "git ls-files --recurse-submodules" "git log --output-indicator-new=+ -1" "git ls-remote origin" "git ls-remote https://example.com/o/r refs/pull/9/head" "git ls-remote --sort=version:refname --tags origin" "PAGER=cat git log -1" "GIT_PAGER= git log -1" "GIT_TRACE=1 git status" "git ls-files --exclude-standard" "git diff --text HEAD" "GIT_PAGER=cat git log -1" "git -c color.ui=never log -1" "git worktree add -d /tmp/cr-x HEAD" "git branch --list --sort=refname 'loop/*'" "git tag --list 'v*'" "git branch -a"; do
