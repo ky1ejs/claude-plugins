@@ -149,12 +149,35 @@ al_phys() {
   printf '%s\n' "${cur:-/}"
 }
 
+# al_glob <abs-path>: what a glob in the path matches now (up to 200), or
+# the path itself when it has none or matches nothing.
+al_glob() {
+  local out
+  case "$1" in
+    *[*?[]*) out=$(compgen -G "$1" 2>/dev/null | head -n 200) ;;
+    *) out="" ;;
+  esac
+  if [ -n "$out" ]; then printf '%s\n' "$out"; else printf '%s\n' "$1"; fi
+}
+
 # reviewer_may_write <abs-path, as joined by al_join>: /dev/null, or a temp
 # folder outside the repo, both with .. folded as text and as the kernel
 # resolves it.
 reviewer_may_write() {
-  local p top root phys folded in_tmp=0 tmpdir="" x
+  local p top root phys folded in_tmp=0 tmpdir="" x m
   [ "$1" = UNKNOWN ] && return 1
+  # The shell expands a glob after the hook has checked the command, so
+  # check what it matches now, and the pattern as written.
+  case "$1" in
+    *[*?[]*)
+      while IFS= read -r m; do
+        [ "$m" = "$1" ] && continue
+        reviewer_may_write "$m" || return 1
+      done <<GLOB_EOF
+$(al_glob "$1")
+GLOB_EOF
+      ;;
+  esac
   folded=$(al_abs "$1" /)
   [ "$folded" = /dev/null ] && return 0
   phys=$(al_phys "$1")
@@ -852,7 +875,7 @@ check_segment() {
       # a group, a letter that takes a value (perl -Mstrict, sed -e) takes
       # the rest of the word, so an i after it is part of the value.
       local pv g ch
-      case "$cmd" in perl) pv=MmIeElx0CdDV ;; *) pv=efl ;; esac
+      case "$cmd" in perl) pv=MmIeExCdDV ;; *) pv=efl ;; esac
       for w in "${@:2}"; do
         case "$w" in
           --in-place*) writes=1 ;;
@@ -863,6 +886,15 @@ check_segment() {
               ch=${g:0:1}
               g=${g:1}
               [ "$ch" = i ] && { writes=1; break; }
+              # BSD sed's -I also edits in place.
+              [ "$cmd:$ch" = sed:I ] && { writes=1; break; }
+              # perl's -0 and -l take only digits (-0777, -0x1FF, -l0), and
+              # the group goes on after them (-0777i).
+              if [ "$cmd" = perl ] && { [ "$ch" = 0 ] || [ "$ch" = l ]; }; then
+                [ "$ch" = 0 ] && case "$g" in x*|X*) g=${g:1}; while case "$g" in [0-9a-fA-F]*) true ;; *) false ;; esac; do g=${g:1}; done ;; esac
+                while case "$g" in [0-9]*) true ;; *) false ;; esac; do g=${g:1}; done
+                continue
+              fi
               case "$pv" in *"$ch"*) break ;; esac
             done
             ;;
@@ -924,7 +956,7 @@ check_segment() {
         # shortened --target-directory, which GNU tools accept) is the
         # target. mv and ln check every path: mv removes its sources, and a
         # link to a repo file is a way to write it.
-        local targets="" last="" a k nwords=$# vals tdir="" opts=1 skip=0 count=0 dirs=0 links=0 paths="" nodef=0 deref=0
+        local targets="" last="" a k nwords=$# vals tdir="" opts=1 skip=0 count=0 dirs=0 links=0 paths="" lmode="" rec=0
         case "$cmd" in
           mkdir) vals=m ;;
           touch) vals=drt ;;
@@ -956,8 +988,9 @@ check_segment() {
               --*)
                 case "$cmd:$a" in
                   cp:--li*|cp:--sy*) links=1 ;;
-                  cp:--no-d*|cp:--a*|cp:--rec*) nodef=1 ;;
-                  cp:--der*) deref=1 ;;
+                  cp:--no-d*|cp:--a*) lmode=P ;;
+                  cp:--rec*) rec=1 ;;
+                  cp:--der*) lmode=L ;;
                 esac
                 continue
                 ;;
@@ -971,8 +1004,10 @@ check_segment() {
                   [ "$cmd" = install ] && [ "$ch" = d ] && dirs=1
                   case "$cmd:$ch" in
                     cp:l|cp:s) links=1 ;;
-                    cp:P|cp:d|cp:a|cp:r|cp:R) nodef=1 ;;
-                    cp:L) deref=1 ;;
+                    cp:P|cp:d|cp:a) lmode=P ;;
+                    cp:r|cp:R) rec=1 ;;
+                    cp:L) lmode=L ;;
+                    cp:H) lmode=H ;;
                   esac
                   case "$vals" in *"$ch"*) ;; *) continue ;; esac
                   if [ -n "$g" ]; then
@@ -1010,18 +1045,29 @@ $tdir"
         esac
         [ "$links" = 1 ] && al_add_reason "The cold reviewer only comments. It doesn't make links (cp)."
         # cp -P, -d, -a or -r copies a symlink as a link, and mv moves one.
+        # cp goes by the last of -L and -P/-d/-a, and -r copies links as
+        # links unless -L is the last.
         # The hook checks a command before it runs, so it can't follow a link
         # the command itself puts in place. So no source may be or hold one.
-        if { [ "$cmd" = cp ] && [ "$nodef" = 1 ] && [ "$deref" = 0 ]; } || [ "$cmd" = mv ]; then
+        if { [ "$cmd" = cp ] && { [ "$lmode" = P ] || { [ "$rec" = 1 ] && [ "$lmode" != L ]; }; }; } || [ "$cmd" = mv ]; then
           local n2=0 src sp
           while IFS= read -r src; do
             [ -n "$src" ] || continue
             n2=$((n2 + 1))
             [ -z "$tdir" ] && [ "$n2" = "$count" ] && continue
             sp=$(al_join "$src" "$SEG_DIR")
-            if [ "$sp" = UNKNOWN ] || [ -L "$sp" ] || { [ -d "$sp" ] && [ -n "$(find "$sp" -type l -print -quit 2>/dev/null)" ]; }; then
+            if [ "$sp" = UNKNOWN ]; then
               al_add_reason "The cold reviewer only comments. It doesn't copy or move links ($src)."
+              continue
             fi
+            while IFS= read -r sp; do
+              if [ -L "$sp" ] || { [ -d "$sp" ] && [ -n "$(find "$sp" -type l -print -quit 2>/dev/null)" ]; }; then
+                al_add_reason "The cold reviewer only comments. It doesn't copy or move links ($src)."
+                break
+              fi
+            done <<GLOB_EOF
+$(al_glob "$sp")
+GLOB_EOF
           done <<SOURCES_EOF
 $paths
 SOURCES_EOF
