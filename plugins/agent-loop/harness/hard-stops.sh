@@ -464,10 +464,13 @@ check_reviewer_git() {
   case "$sub" in
     status|log|show|diff|rev-parse|ls-files|ls-tree|cat-file|blame|grep|merge-base|describe|shortlog|rev-list|for-each-ref|show-ref|name-rev|range-diff|diff-tree|diff-index|diff-files|whatchanged|check-ignore|check-attr|count-objects|var|version|help|'')
       return 0 ;;
-    fetch|ls-remote)
+    ls-remote)
+      # --u is a unique start of --upload-pack here.
       for a in "$@"; do
-        # --u is a unique start of --upload-pack for these two.
         case "$a" in --u|--u=*) bad=$a ;; esac
+      done ;;
+    fetch)
+      for a in "$@"; do
         case "$a" in *:*|--update-head-ok|-u|--prune*|-p|--refmap*|--recurse-submodules*) bad=$a ;; esac
       done ;;
     config)
