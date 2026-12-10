@@ -676,7 +676,7 @@ check_segment() {
   # for timeout, chrt and taskset the word after their own value. A tail that
   # starts with another wrapper covers the rest. A word with a space in it,
   # or env's -S value, is a command line of its own.
-  local k after_opt pos
+  local k after_opt pos wrap
   while [ $# -gt 0 ]; do
     case "$1" in
       -*) break ;;
@@ -686,14 +686,17 @@ check_segment() {
   done
   [ $# -gt 0 ] || return 0
   case "$(basename "$1")" in
-    sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas)
-      case "$(basename "$1")" in timeout|chrt|taskset) pos=1 ;; *) pos=0 ;; esac
+    sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas|flock|watch)
+      wrap=$(basename "$1")
+      case "$wrap" in timeout|chrt|taskset|flock) pos=1 ;; *) pos=0 ;; esac
       shift
       after_opt=0
       while [ $# -gt 0 ]; do
         case "$1" in
           --split-string=*) check_command "${1#--split-string=}" $((depth + 1)); after_opt=0 ;;
-          -S?*|-[!-]*S?*) k=${1#-}; check_command "${k#*S}" $((depth + 1)); after_opt=0 ;;
+          -S?*|-[!-]*S?*)
+            # Only env's -S takes a command line; sudo's -S reads a password.
+            if [ "$wrap" = env ]; then k=${1#-}; check_command "${k#*S}" $((depth + 1)); after_opt=0; else after_opt=1; fi ;;
           *" "*|*"	"*) check_command "$1" $((depth + 1)); after_opt=0 ;;
           --) after_opt=0 ;;
           -*=*) after_opt=0 ;;
@@ -701,7 +704,7 @@ check_segment() {
           *)
             check_segment "$depth" "$@"
             case "$(basename "$1")" in
-              sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas) return 0 ;;
+              sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas|flock|watch) return 0 ;;
             esac
             if [ "$after_opt" = 0 ]; then
               [ "$pos" = 1 ] || return 0

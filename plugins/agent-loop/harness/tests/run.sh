@@ -369,6 +369,11 @@ hook 2 "a quote after \$\$ hides no push" "$(bash_in "echo \$\$'\\'; git push or
 hook 2 "a quote after \$\$ hides no approval" "$(bash_in "echo \$\$'\\'; gh pr review 3 --approve #'" "$REPO" cold-reviewer)"
 hook 2 "author posts a review with -X=POST from stdin" "$(bash_in "gh api -X=POST repos/o/r/pulls/3/reviews --input -" "$REPO" author)"
 hook 2 "author posts a review with -iX POST from stdin" "$(bash_in "gh api -iX POST repos/o/r/pulls/3/reviews --input -" "$REPO" author)"
+# Round 10: only env's -S takes a command line.
+hook 2 "sudo -Su root hides no push" "$(bash_in "sudo -Su root git push origin main" "$REPO" author)"
+hook 2 "sudo -S -u root hides no push" "$(bash_in "sudo -S -u root git push origin main" "$REPO" author)"
+hook 2 "flock hides no push" "$(bash_in "flock /tmp/l git push origin main" "$REPO" author)"
+hook 2 "watch hides no push" "$(bash_in "watch -n 5 git push origin main" "$REPO" author)"
 # Wrappers' long options with separate values, and env's split string.
 hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes behind nice --adjustment" "$(bash_in 'nice --adjustment 5 git push' "$REPO" cold-reviewer)"
