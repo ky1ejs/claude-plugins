@@ -489,10 +489,15 @@ check_reviewer_git() {
         esac
       done ;;
     config)
-      case "${1:-}" in
-        --get|--get-all|--get-regexp|--get-urlmatch|--list|-l|--show-origin|--show-scope|get|list) ;;
-        *) bad=${1:-config} ;;
-      esac ;;
+      # Options that only change how a read prints may come first; the
+      # first other word must be a read, or git takes it as a key to set.
+      for a in "$@"; do
+        case "$a" in
+          --show-origin|--show-scope|-z|--null|--name-only) ;;
+          --get|--get-all|--get-regexp|--get-urlmatch|--list|-l|get|list) break ;;
+          *) bad=$a; break ;;
+        esac
+      done ;;
     branch|tag)
       for a in "$@"; do
         case "$a" in
@@ -506,7 +511,9 @@ check_reviewer_git() {
       done
       [ "$pos" = 1 ] && [ "$list" = 0 ] && bad=${bad:-"$sub name"} ;;
     remote)
-      case "${1:-}" in ''|-v|--verbose|get-url|show) ;; *) bad=$1 ;; esac ;;
+      for a in "$@"; do
+        case "$a" in -v|--verbose) ;; get-url|show) break ;; *) bad=$a; break ;; esac
+      done ;;
     worktree)
       case "${1:-}" in
         list) ;;
@@ -825,11 +832,15 @@ EOF2
         */reviews/*/events*|*/dismissals*|*/resolve|*/resolve\?*)
           al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads." ;;
         *)
-          # Its other API writes are reviews and comments: nothing that
-          # updates, closes or edits the PR or its branch.
-          if [ "$writes" = 1 ] && [ "$endpoint" != graphql ] &&
-             ! printf '%s' "$endpoint" | grep -Eq '^repos/[^/]+/[^/]+/(pulls/[^/]+/(reviews|reviews/[0-9]+|comments|comments/[0-9]+/replies)|pulls/comments/[0-9]+|issues/[^/]+/comments|issues/comments/[0-9]+)$'; then
-            al_add_reason "The cold reviewer only comments: an API write to $endpoint isn't a review or a comment."
+          # Its other API writes post a review or a comment: nothing that
+          # updates, closes or edits the PR or its branch, and no edit or
+          # delete of a comment or review, which may be the author's.
+          if [ "$writes" = 1 ] && [ "$endpoint" != graphql ]; then
+            if ! printf '%s' "$endpoint" | grep -Eq '^repos/[^/]+/[^/]+/(pulls/[^/]+/(reviews|comments|comments/[0-9]+/replies)|issues/[^/]+/comments)$'; then
+              al_add_reason "The cold reviewer only comments: an API write to $endpoint isn't a new review or comment."
+            elif [ -n "$method" ] && [ "$method" != POST ]; then
+              al_add_reason "The cold reviewer only posts new reviews and comments ($method $endpoint)."
+            fi
           fi ;;
       esac
       case " $(printf '%s' "$events" | tr '[:lower:]' '[:upper:]') " in
@@ -1384,7 +1395,8 @@ if [ -n "$CMD" ]; then
   # such as a review, not a command: a review that names `gh pr merge` in
   # backticks runs nothing. The body is skipped only in one plain shape, so
   # the hook never has to guess at the shell's quoting: the command's first
-  # line is cat > <plain path> <<'X' (or <<"X" or <<\X) and nothing else,
+  # line is cat > <plain path> <<'X' or cat <<'X' > <plain path> (or <<"X" or
+  # <<\X) and nothing else,
   # and nothing but blank lines follows the closing delimiter, since a later
   # line could run the file. Any other heredoc is checked whole. A pattern
   # that won't parse blocks, so a typo can't switch a stop off. Only a space
@@ -1399,6 +1411,10 @@ if [ -n "$CMD" ]; then
       first = $0
       if (match($0, /^[ \t]*cat[ \t]*>[ \t]*[A-Za-z0-9_.\/~+-]+[ \t]*<<-?[ \t]*(\047[A-Za-z0-9_.-]+\047|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)[ \t]*$/)) {
         d = $0; sub(/^.*<<-?[ \t]*/, "", d); sub(/[ \t]*$/, "", d); gsub(/["\047\\]/, "", d)
+        dash = ($0 ~ /<<-/); skip = d; state = 1; next
+      }
+      if (match($0, /^[ \t]*cat[ \t]*<<-?[ \t]*(\047[A-Za-z0-9_.-]+\047|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)[ \t]*>[ \t]*[A-Za-z0-9_.\/~+-]+[ \t]*$/)) {
+        d = $0; sub(/^.*<<-?[ \t]*/, "", d); sub(/[ \t]*>.*$/, "", d); gsub(/["\047\\]/, "", d)
         dash = ($0 ~ /<<-/); skip = d; state = 1; next
       }
       state = 3

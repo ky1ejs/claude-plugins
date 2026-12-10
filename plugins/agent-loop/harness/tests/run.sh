@@ -318,10 +318,12 @@ for c in "gh api -X POST repos/o/r/pulls/3/update-branch" "gh api -X PATCH repos
   "gh api graphql -f query='mutation { revertPullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" "gh api graphql -f query='mutation{createIssue(input: {}) { clientMutationId } }'" \
   "gh api graphql -f query=\$'mut\\x61tion { resolveReviewThread(input: {}) { clientMutationId } }'" "gh api repos/o/r/pulls/3/reviews -f event=\$'APPR\\x4fVE'" "gh pr review 9 \$'--appro\\x76e'" \
   "WT=/tmp/cr-v; git worktree add --detach \$WT HEAD" "gh api graphql -f query=\"m\${Q}utation { resolveReviewThread(input: {}) { clientMutationId } }\"" \
+  "gh api -X PATCH repos/o/r/pulls/comments/77 -f body=ok" "gh api -X DELETE repos/o/r/issues/comments/77" "gh api -X PUT repos/o/r/pulls/3/reviews/9 -f body=x" \
+  "git config --show-scope core.fsmonitor x" "git remote -v add evil https://x" "git remote -v set-url origin https://x" \
   "gh pr checkout 3" "gh pr update-branch 3" "gh issue close 3" "gh issue edit 3 --add-label x" "gh pr lock 3" "gh pr ready 3" "gh run rerun 1" "gh run download 1" "gh co 3" "gh repo clone o/r"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
-for c in "gh api -X POST repos/o/r/pulls/3/comments/77/replies -f body=ok" "gh api -X POST repos/o/r/issues/3/comments -f body=ok" "gh api -X PATCH repos/o/r/pulls/comments/77 -f body=ok" "gh api repos/o/r/pulls/3" "gh api graphql -f query='query { viewer { login } }'" \
+for c in "gh api -X POST repos/o/r/pulls/3/comments/77/replies -f body=ok" "gh api -X POST repos/o/r/issues/3/comments -f body=ok" "gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body=ok" "git config --show-origin --list" "git remote -v show origin" "gh api repos/o/r/pulls/3" "gh api graphql -f query='query { viewer { login } }'" \
   "gh pr view 3 --json title" "gh pr diff 3" "gh pr checks 3" "gh pr comment 3 -b ok" "gh issue view 3" "gh run view 1 --log" "gh search prs foo" "gh repo view" "gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { pullRequest(number: 3) { title } } }'"; do
   hook 0 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
@@ -432,6 +434,13 @@ hook 2 "an unquoted heredoc runs its backticks" "$(bash_in "cat > /tmp/s.md <<MD
 Checked that \`gh pr merge 3\` is refused.
 MD" "$REPO" cold-reviewer)"
 hook 2 "a quoted heredoc that a later line runs" "$(bash_in "cat > /tmp/s.sh <<'SH'
+git push
+SH
+bash /tmp/s.sh" "$REPO" cold-reviewer)"
+hook 0 "reviewer writes a summary with the redirect after the heredoc" "$(bash_in "cat <<'MD' > /tmp/s.md
+Checked that \`gh pr merge\` is refused.
+MD" "$REPO" cold-reviewer)"
+hook 2 "a heredoc with the redirect after it that a later line runs" "$(bash_in "cat <<'SH' > /tmp/s.sh
 git push
 SH
 bash /tmp/s.sh" "$REPO" cold-reviewer)"
