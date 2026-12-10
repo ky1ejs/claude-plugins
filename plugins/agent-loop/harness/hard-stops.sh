@@ -470,8 +470,10 @@ check_reviewer_git() {
         case "$a" in --u|--u=*) bad=$a ;; esac
       done ;;
     fetch)
+      # --stdin takes refspecs the hook can't see; depth options make the
+      # shared repo shallow.
       for a in "$@"; do
-        case "$a" in *:*|--update-head-ok|-u|--prune*|-p|--refmap*|--recurse-submodules*) bad=$a ;; esac
+        case "$a" in *:*|--update-head-ok|-u|--prune*|-p|--refmap*|--recurse-submodules*|--std*|--dep*|--dee*|--sha*|--uns*|--refe*) bad=$a ;; esac
       done ;;
     config)
       case "${1:-}" in
@@ -712,6 +714,9 @@ ${val#event=@}" ;;
         if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq 'resolveReviewThread|dismissPullRequestReview|event:[[:space:]]*(APPROVE|REQUEST_CHANGES)'; then
           al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads."
         fi
+        if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq 'updatePullRequest|closePullRequest|reopenPullRequest|convertPullRequestToDraft|markPullRequestReadyForReview|(add|remove)(Labels|Assignees)|requestReviews|closeIssue|updateIssue'; then
+          al_add_reason "The cold reviewer only comments: it doesn't update, close or edit the PR or its branch."
+        fi
       fi
     fi
     # Only the cold reviewer posts a verdict, and only a PR review carries one
@@ -778,6 +783,13 @@ EOF2
       case "$endpoint" in
         */reviews/*/events*|*/dismissals*|*/resolve|*/resolve\?*)
           al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads." ;;
+        *)
+          # Its other API writes are reviews and comments: nothing that
+          # updates, closes or edits the PR or its branch.
+          if [ "$writes" = 1 ] && [ "$endpoint" != graphql ] &&
+             ! printf '%s' "$endpoint" | grep -Eq '^repos/[^/]+/[^/]+/(pulls/[^/]+/(reviews|reviews/[0-9]+|comments|comments/[0-9]+/replies)|pulls/comments/[0-9]+|issues/[^/]+/comments|issues/comments/[0-9]+)$'; then
+            al_add_reason "The cold reviewer only comments: an API write to $endpoint isn't a review or a comment."
+          fi ;;
       esac
       case " $(printf '%s' "$events" | tr '[:lower:]' '[:upper:]') " in
         *" APPROVE "*|*" REQUEST_CHANGES "*)
