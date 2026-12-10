@@ -438,8 +438,10 @@ check_push() {
 # and these can run a command or point git at another repo.
 reviewer_env() {
   case "$1" in
-    GIT_PAGER=cat|GIT_TERMINAL_PROMPT=*|GIT_OPTIONAL_LOCKS=*|GIT_TRACE*=*) ;;
-    GIT_*=*|PAGER=*|EDITOR=*|VISUAL=*) al_add_reason "The cold reviewer only comments: ${1%%=*} can make git run a command." ;;
+    GIT_PAGER=|GIT_PAGER=cat|PAGER=|PAGER=cat|GIT_TERMINAL_PROMPT=[01]|GIT_OPTIONAL_LOCKS=[01]|GIT_TRACE*=[0-9]|GIT_TRACE*=true|GIT_TRACE*=false) ;;
+    # A trace setting with a path writes that file; HOME and XDG_CONFIG_HOME
+    # pick the .gitconfig git loads.
+    GIT_*=*|PAGER=*|EDITOR=*|VISUAL=*|HOME=*|XDG_CONFIG_HOME=*) al_add_reason "The cold reviewer only comments: ${1%%=*} can make git run a command or write a file." ;;
   esac
 }
 
@@ -452,7 +454,8 @@ check_reviewer_git() {
   # Options of read commands that write a file or run a command.
   for a in "$@"; do
     case "$a" in
-      --output|--output=*|--upload-pack*|--receive-pack*|--exec=*|-O*|--open-files-in-pager*|--ext-diff|--textconv)
+      # git takes any unique start of a long option, so these match prefixes.
+      --ou|--ou=*|--out*|--up*|--rec*|--exe|--exe=*|--exec*|-O*|--op*|--ext-*|--textc*|--set-u*)
         al_add_reason "The cold reviewer only comments: git $sub $a can write a file or run a command."
         return ;;
     esac
@@ -497,6 +500,7 @@ check_reviewer_git() {
             case "$a" in
               -b|-B|--orphan|-b*|-B*|--orphan=*|-f|--force|--guess-remote|--track) bad=$a ;;
               -d|--detach) detach=1 ;;
+              --no-detach|--no-d*) detach=0 ;;
               --reason) skip=1 ;;
               -*) ;;
               *) [ -z "$path" ] && path=$a ;;
