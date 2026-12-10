@@ -228,7 +228,7 @@ hook 0 "reviewer plain cp follows a link" "$(bash_in "cp $LNKDIR/lnk /tmp/crq/r"
 hook 2 "reviewer cp -P with a glob matching a link" "$(bash_in "cp -P $LNKDIR/ln? /tmp/crq/r" "$REPO" cold-reviewer)"
 hook 2 "reviewer writes through a globbed temp symlink" "$(bash_in "echo x > $LNKDIR/ln[k]/.git/config" "$REPO" cold-reviewer)"
 hook 2 "reviewer rm with a glob matching repo files" "$(bash_in "rm $LNKDIR/lnk/*" "$REPO" cold-reviewer)"
-hook 0 "reviewer rm with a glob in a real temp folder" "$(bash_in "rm -f $LNKDIR/*.json" "$REPO" cold-reviewer)"
+hook 2 "reviewer rm with a glob, even in a temp folder" "$(bash_in "rm -f $LNKDIR/*.json" "$REPO" cold-reviewer)"
 hook 2 "reviewer cp -L then -d copies a link" "$(bash_in "cp -Ld $LNKDIR/lnk /tmp/crq/r" "$REPO" cold-reviewer)"
 hook 2 "reviewer cp -L -P copies a link" "$(bash_in "cp -L -P $LNKDIR/lnk /tmp/crq/r" "$REPO" cold-reviewer)"
 hook 2 "reviewer cp --dereference --no-dereference copies a link" "$(bash_in "cp --dereference --no-dereference $LNKDIR/lnk /tmp/crq/r" "$REPO" cold-reviewer)"
@@ -239,6 +239,12 @@ hook 2 "reviewer perl -l0i edits a repo file" "$(bash_in "perl -l0i -pe s/a/b/ n
 hook 2 "reviewer perl -0x1FFi edits a repo file" "$(bash_in "perl -0x1FFi -pe s/a/b/ notes.md" "$REPO" cold-reviewer)"
 hook 0 "reviewer perl -0777 -ne reads a file" "$(bash_in "perl -0777 -ne print notes.md" "$REPO" cold-reviewer)"
 hook 2 "reviewer BSD sed -I edits a repo file" "$(bash_in "sed -I '' s/a/b/ notes.md" "$REPO" cold-reviewer)"
+hook 2 "reviewer writes to a braced path" "$(bash_in "rm -f /tmp/{x,../repo/notes.md}" "$REPO" cold-reviewer)"
+hook 0 "reviewer writes to a plain temp path" "$(bash_in "rm -f /tmp/cr/old.json" "$REPO" cold-reviewer)"
+mkdir -p "$LNKDIR/cyc"; touch "$LNKDIR/cyc/*" "$LNKDIR/cyc/?"
+start=$(date +%s)
+hook 2 "reviewer glob whose matches are globs is refused" "$(bash_in "touch '$LNKDIR/cyc/*'; gh pr review 9 --approve" "$REPO" cold-reviewer)"
+if [ $(( $(date +%s) - start )) -le 15 ]; then ok; else bad "a glob of globs took over 15 s" ""; fi
 hook 2 "reviewer makes no links, even within /tmp" "$(bash_in "ln -s /tmp/cr/a /tmp/cr/b" "$REPO" cold-reviewer)"
 hook 2 "reviewer cp -l hard-links" "$(bash_in "cp -l notes.md /tmp/cr/n" "$REPO" cold-reviewer)"
 hook 2 "reviewer cp -s makes symlinks" "$(bash_in "cp -rs /tmp/cr/a /tmp/cr/b" "$REPO" cold-reviewer)"
@@ -804,6 +810,18 @@ unset FAKE_GH_LOG
 matcher=$(jq -r '.hooks.PreToolUse[0].matcher' "$HARNESS/../hooks/hooks.json")
 for t in Bash Read Write Edit MultiEdit NotebookEdit NotebookRead Grep Glob LS apply_patch mcp__github__merge_pull_request; do
   if printf '%s' "$t" | grep -Eqx "$matcher"; then ok; else bad "hooks.json matcher misses $t"; fi
+done
+
+# The hook command turns a crash (any exit but 0 or 2) into a refusal.
+hookcmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' "$HARNESS/../hooks/hooks.json")
+for rc in 0 2 1 139; do
+  FAKEROOT=$WORK/fakeroot-$rc
+  mkdir -p "$FAKEROOT/harness"
+  printf '#!/bin/sh\nexit %s\n' "$rc" > "$FAKEROOT/harness/hard-stops.sh"
+  chmod +x "$FAKEROOT/harness/hard-stops.sh"
+  want=2; [ "$rc" = 0 ] && want=0
+  got=$(echo '{}' | CLAUDE_PLUGIN_ROOT=$FAKEROOT sh -c "$hookcmd" >/dev/null 2>&1; echo $?)
+  if [ "$got" = "$want" ]; then ok; else bad "hook command maps exit $rc to $want (got $got)" ""; fi
 done
 
 # --- no jq while a loop is active: fail closed -----------------------------------------------------

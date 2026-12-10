@@ -149,35 +149,15 @@ al_phys() {
   printf '%s\n' "${cur:-/}"
 }
 
-# al_glob <abs-path>: what a glob in the path matches now (up to 200), or
-# the path itself when it has none or matches nothing.
-al_glob() {
-  local out
-  case "$1" in
-    *[*?[]*) out=$(compgen -G "$1" 2>/dev/null | head -n 200) ;;
-    *) out="" ;;
-  esac
-  if [ -n "$out" ]; then printf '%s\n' "$out"; else printf '%s\n' "$1"; fi
-}
-
 # reviewer_may_write <abs-path, as joined by al_join>: /dev/null, or a temp
 # folder outside the repo, both with .. folded as text and as the kernel
 # resolves it.
 reviewer_may_write() {
-  local p top root phys folded in_tmp=0 tmpdir="" x m
+  local p top root phys folded in_tmp=0 tmpdir="" x
   [ "$1" = UNKNOWN ] && return 1
-  # The shell expands a glob after the hook has checked the command, so
-  # check what it matches now, and the pattern as written.
-  case "$1" in
-    *[*?[]*)
-      while IFS= read -r m; do
-        [ "$m" = "$1" ] && continue
-        reviewer_may_write "$m" || return 1
-      done <<GLOB_EOF
-$(al_glob "$1")
-GLOB_EOF
-      ;;
-  esac
+  # The shell expands globs and braces after the hook has checked the
+  # command, so a path with them is refused: name each file.
+  case "$1" in *[*?[]*|*"{"*"}"*) return 1 ;; esac
   folded=$(al_abs "$1" /)
   [ "$folded" = /dev/null ] && return 0
   phys=$(al_phys "$1")
@@ -1060,14 +1040,10 @@ $tdir"
               al_add_reason "The cold reviewer only comments. It doesn't copy or move links ($src)."
               continue
             fi
-            while IFS= read -r sp; do
-              if [ -L "$sp" ] || { [ -d "$sp" ] && [ -n "$(find "$sp" -type l -print -quit 2>/dev/null)" ]; }; then
-                al_add_reason "The cold reviewer only comments. It doesn't copy or move links ($src)."
-                break
-              fi
-            done <<GLOB_EOF
-$(al_glob "$sp")
-GLOB_EOF
+            case "$sp" in *[*?[]*|*"{"*"}"*) sp=UNKNOWN ;; esac
+            if [ "$sp" = UNKNOWN ] || [ -L "$sp" ] || { [ -d "$sp" ] && [ -n "$(find "$sp" -type l -print -quit 2>/dev/null)" ]; }; then
+              al_add_reason "The cold reviewer only comments. It doesn't copy or move links ($src)."
+            fi
           done <<SOURCES_EOF
 $paths
 SOURCES_EOF

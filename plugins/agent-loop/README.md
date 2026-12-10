@@ -136,7 +136,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Script.** `harness/hard-stops.sh`, reading the deny patterns from `<run-dir>/GOAL.md`.
 
-- **Claude Code:** `PreToolUse` command hook on `Bash`, `Write`, `Edit` and `Read`, exit 2 to deny. Permission deny rules such as `Bash(git push --force *)` add a second layer but miss variants like `git -C . push`, and plugins can't ship them (as far as the docs show), so the hook is the real boundary.
+- **Claude Code:** `PreToolUse` command hook on `Bash`, `Write`, `Edit` and `Read`, exit 2 to deny. The hook command turns any other non-zero exit, such as a crash, into 2, since Claude Code lets a step through on other exits. Permission deny rules such as `Bash(git push --force *)` add a second layer but miss variants like `git -C . push`, and plugins can't ship them (as far as the docs show), so the hook is the real boundary.
 - **Codex:** runs only once the plugin is installed manually in the desktop app and you've trusted its hooks. `PreToolUse` hook on shell, `apply_patch`, `Edit`, `Write` and MCP tools, exit 2 or `permissionDecision: "deny"`. Hosted tools such as web search aren't covered, and Codex's docs call hooks "a guardrail, not a complete enforcement boundary". Back it with a rules file (`prefix_rule(..., decision="forbidden")` in `.codex/rules/`) and `workspace-write` sandboxing, which already makes `.git` and `.codex` read-only.
 - **Cursor:** `beforeShellExecution` and `preToolUse` for commands and writes, `beforeReadFile` for credential reads, with `failClosed: true`.
 - **Repo host:** a ruleset that blocks force-pushes to main, and protected environments with required reviewers for deploys. These cover the worst cases even with no agent hook installed.

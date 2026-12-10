@@ -1,5 +1,5 @@
 {
-  "description": "agent-loop hard stops and merge gate. A no-op unless a loop run is active in the repo.",
+  "description": "agent-loop hard stops and merge gate. A no-op unless a loop run is active in the repo. Any exit but 0 or 2 is turned into 2, so a crash refuses the step.",
   "hooks": {
     "PreToolUse": [
       {
@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/harness/hard-stops.sh",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/harness/hard-stops.sh; rc=$?; [ \"$rc\" = 0 ] || [ \"$rc\" = 2 ] || { echo \"agent-loop: the hard-stop hook failed (exit $rc), so this step is refused.\" >&2; rc=2; }; exit \"$rc\"",
             "timeout": 120
           }
         ]
