@@ -670,6 +670,8 @@ EOF3
 
 # check_segment <depth> <word>...: the rules for one simple command. Reads and
 # updates SEG_DIR, the folder the command runs in.
+WRAP_TAILS=0
+
 check_segment() {
   local depth=$1 cmd i n w prev="" redirect=0 writes=0 git_dir sub
   shift
@@ -707,8 +709,10 @@ check_segment() {
           -*) after_opt=1 ;;
           *)
             tails=$((tails + 1))
+            # A wrapper after a wrapper: keep counting through its options.
             case "${w##*/}" in
-              sudo|command|builtin|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas|flock|watch) break ;;
+              timeout|chrt|taskset|flock) after_opt=0 k=1; continue ;;
+              sudo|command|builtin|exec|env|nohup|time|nice|xargs|stdbuf|ionice|setsid|caffeinate|unbuffer|doas|watch) after_opt=0 k=0; continue ;;
             esac
             if [ "$after_opt" = 0 ]; then
               [ "$k" = 1 ] || break
@@ -717,8 +721,11 @@ check_segment() {
             after_opt=0 ;;
         esac
       done
-      if [ "$tails" -gt 8 ]; then
-        al_add_reason "A command behind more than 8 wrapper option values, which the hook can't check in time. Drop the extra options."
+      # One budget for the whole hook run, so a chain of wrappers can't add
+      # up past it either.
+      WRAP_TAILS=$((WRAP_TAILS + tails))
+      if [ "$tails" -gt 8 ] || [ "$WRAP_TAILS" -gt 24 ]; then
+        al_add_reason "A command behind too many wrapper options, which the hook can't check in time. Drop the extra options."
         return 0
       fi
       after_opt=0

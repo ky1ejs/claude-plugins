@@ -387,6 +387,10 @@ NICE=$(printf -- '-n 1 %.0s' $(seq 1 100))
 start=$(date +%s)
 hook 2 "a push behind 100 wrapper options is refused quickly" "$(bash_in "nice $NICE git push origin main" "$REPO" author)"
 if [ $(( $(date +%s) - start )) -le 20 ]; then ok; else bad "100 wrapper options took over 20 s" ""; fi
+CHAIN=$(printf 'nice -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 -n 1 %.0s' $(seq 1 14))
+start=$(date +%s)
+hook 2 "a push behind 14 chained wrappers is refused quickly" "$(bash_in "$CHAIN git push origin main" "$REPO" author)"
+if [ $(( $(date +%s) - start )) -le 20 ]; then ok; else bad "14 chained wrappers took over 20 s" ""; fi
 hook 0 "a test behind timeout -k is still allowed" "$(bash_in "timeout -k 5 600 npm test" "$REPO" author)"
 hook 2 "a push in a while condition" "$(bash_in "while git push origin main; do break; done" "$REPO" author)"
 # Wrappers' long options with separate values, and env's split string.
