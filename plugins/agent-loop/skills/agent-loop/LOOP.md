@@ -286,13 +286,13 @@ Your context is the run's largest cost: every turn rereads it. The tracker and t
 - **Subagent reports are short.** Every brief asks for a report of 10 lines or fewer, in this form, and nothing else:
   ```
   task: <task ID>   pr: <number or none>   head: <commit>
-  result: <PR opened | comments actioned | blocked | stopped>
-  tests: <command> exit <code>   (one line per command)
+  result: <PR opened | comments actioned | rebased or CI fixed | blocked | stopped>
+  tests: <command> exit <code>; <command> exit <code>
   blocked on: <what it needs, or none>
   notes: <one line, such as a rebase or a failed approach, or none>
   ```
   A reviewer's report is the review ID, the verdict and the counts. If you need more, read the PR or the task. Don't ask a subagent to explain its work.
-- **Read results, not raw data.** Use the harness scripts' compact output (`merge-gate.sh`, `review-verdict.sh`, `loop-status.sh`) over the repo host's raw JSON, and pass `--jq` or a field list to every API call. Don't read a task's diff or changed files unless a check you run needs them: judging the code is the reviewer's job, and the merge gate checks the rest.
+- **Read results, not raw data.** Use the harness scripts' compact output (`merge-gate.sh`, `review-verdict.sh`, `loop-status.sh`) over the repo host's raw JSON, and pass `--jq` or a field list to every API call. Don't read a task's diff unless a check you run needs it. Its list of changed files is the exception, to catch a PR that changes `.loop/settings.md` outside intake (on GitHub, `gh api repos/<owner>/<repo>/pulls/<n>/files --jq '.[].filename'`): judging the code is the reviewer's job, and the merge gate checks the rest.
 - **Long conversations go elsewhere.** A thread with the human that needs several rounds, such as credentials, a design choice or a taste call, goes into a decision (`DECISIONS.md`), or a subagent of its own that reports the outcome. Don't hold it open in your context.
 - **Start fresh when you can.** Start each goal in a new session, never in the one that ran the last goal. Where your harness lets you clear your own context mid-run, do it between rounds once your context passes about 200k tokens, at a point when no subagent you started is still working: first post a comment on the goal item with what is in flight and what to do next, then clear it and carry on from reconcile (step 5) with the same start prompt. Never start a second parent beside yourself: two parents would assign the same tasks. Where your harness can't clear your context, carry on: compaction is safe, because nothing lives only in your context.
 
