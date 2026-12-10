@@ -49,7 +49,7 @@ A decision is a task in the project's Decisions section:
 
 **Reading the answer.** Answered means complete. The answer is the newest comment that doesn't start with `[loop]` (or the human's words in an `[loop] Answered by the human in this session` comment, if that came later). Complete with no such comment is closed with no answer: mark it incomplete, as `DECISIONS.md` says.
 
-Asana assignment notifies the assignee in their inbox.
+Asana assignment notifies the assignee in their inbox. These tools don't notify people of their own actions, so when the loop writes as the decider's own account (the usual case), the assignment goes out silently: notify as `GOAL.md` says, and at intake ask the human how they want to hear about decisions.
 
 An approve decision can instead be an **approval task** (`resource_subtype: approval`), where the human picks Approve, Request changes or Reject. Approved is option A, rejected is option B, and changes requested reads as an answer that doesn't settle the question. Approval tasks need a paid plan, and whether the API reports `approval_status` reliably is **unverified**, so use them only after the first one reads back as expected.
 

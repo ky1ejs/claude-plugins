@@ -435,6 +435,9 @@ ${val#*=@}"
         repos/*/branches/*/protection*|repos/*/rulesets*)
           al_add_reason "A change to branch protection or rulesets. The loop doesn't change those." ;;
         repos/*/contents/*)
+          case "${endpoint#repos/*/*/contents/}" in .github/*|*/.github/*)
+            al_add_reason "A file write through the API under .github, where a workflow would run with the repo's secrets on any branch. Media goes in a folder named for the task." ;;
+          esac
           if [ "$input" = 1 ] || [ "$branch_file" = 1 ]; then
             al_add_reason "A file write through the API whose branch comes from a file, which the hook can't read. Send the fields with -F content=@<file> -f branch=<media branch>."
           elif [ -z "$branch" ] || [ "$branch" = "$MAIN_BRANCH" ] || [ "$branch" = main ] || [ "$branch" = master ]; then
@@ -748,8 +751,12 @@ if [ -n "$MCP_TOOL" ]; then
       al_add_reason "The cold reviewer only comments: no approvals or requested changes." ;;
     esac
   elif [ -n "$AGENT_TYPE" ]; then
-    case "$MCP_INPUT" in *loop-review:*)
-      al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+    # Only a PR review carries a verdict the merge gate reads. Tracker writes
+    # (a task description sent back whole, which may quote the marker) pass.
+    case "$MCP_TOOL" in *review*|*Review*)
+      case "$MCP_INPUT" in *loop-review:*)
+        al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+      esac ;;
     esac
   fi
 fi

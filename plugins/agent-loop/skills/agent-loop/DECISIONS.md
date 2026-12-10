@@ -57,7 +57,7 @@ Before raising, list the goal's open decisions. If one already asks the same thi
 ## Raising it
 
 1. **Create the item** with the fields above, where the tracker guide puts decisions, assigned to the decider. With no guide, a decision is an item with the goal's label and `needs-human`, not a child of the goal item (it isn't goal work), and its Answer field reads "Reply in a comment, then close this item."
-2. **Link it as blocking** each task in Blocks, with the tracker's blocks relation (the decision blocks the task). Then set each of those tasks to blocked and release it, as reconcile's "Waiting" case does. A decision that blocks a **Done when** check is linked as the tracker guide says, and the run isn't done while it is open.
+2. **Link it as blocking** each task in Blocks, with the tracker's blocks relation (the decision blocks the task). Then set each of those tasks to blocked and release it, as reconcile's "Waiting" case does. A task whose author is still running is left until that author reports back (`LOOP.md`: the parent never writes while an author it started is running); block and release it then. A decision that blocks a **Done when** check is linked as the tracker guide says, and the run isn't done while it is open.
 3. **Say it once.** Note the new decisions in the round comment, and notify the decider as `GOAL.md` says, once for all the decisions raised in that round.
 4. **Carry on** with everything the decision doesn't block.
 

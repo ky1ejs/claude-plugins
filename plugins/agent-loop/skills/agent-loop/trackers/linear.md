@@ -44,7 +44,7 @@ A decision is an issue in the same team:
 
 **Reading the answer.** Answered means a state of type `completed`. The answer is the newest comment that doesn't start with `[loop]` (or the human's words in an `[loop] Answered by the human in this session` comment, if that came later). A state of type `canceled`, or `completed` with no such comment, is closed with no answer: move it back to the ready state, as `DECISIONS.md` says.
 
-Linear notifies the assignee of a new assignment and of comments on their issue.
+Linear notifies the assignee of a new assignment and of comments on their issue. These tools don't notify people of their own actions, so when the loop writes as the decider's own account (the usual case), the assignment goes out silently: notify as `GOAL.md` says, and at intake ask the human how they want to hear about decisions.
 
 Linear's agent apps can also ask a person a question inside an agent session, as an elicitation **(unverified shape)**. Keep decisions as issues: they outlive the session, and the next agent can read them.
 

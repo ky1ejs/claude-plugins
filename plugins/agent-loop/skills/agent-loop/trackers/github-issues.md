@@ -52,7 +52,7 @@ A decision is an issue:
 
 **Reading the answer.** Closed as completed is answered. The answer is the newest comment whose body doesn't start with `[loop]` (or the human's words in an `[loop] Answered by the human in this session` comment, if that came later). Closed as not planned, or closed with no such comment, is closed with no answer: reopen it, as `DECISIONS.md` says.
 
-Assignment sends a GitHub notification to the assignee, if their notification settings allow it.
+Assignment sends a GitHub notification to the assignee, if their notification settings allow it. These tools don't notify people of their own actions, so when the loop writes as the decider's own account (the usual case), the assignment goes out silently: notify as `GOAL.md` says, and at intake ask the human how they want to hear about decisions.
 
 ### Example
 
