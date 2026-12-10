@@ -339,7 +339,7 @@ MD
 # Round 7: only a space or a tab is a gap, as in bash, so a control character
 # can't move where the hook thinks the heredoc ends.
 for cc in '\v' '\f' '\r'; do
-  c=$(printf "$cc")
+  c=$(printf %b "$cc")
   hook 2 "a $cc before the delimiter hides no push" "$(bash_in "cat > /tmp/f <<${c}'X'
 ${c}X
 git push origin main
