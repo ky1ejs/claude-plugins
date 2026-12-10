@@ -113,6 +113,8 @@ al_join() {
     *'$'*|*'`'*) printf 'UNKNOWN\n'; return ;;
     '~') p=$HOME ;;
     \~/*) p="$HOME/${p#\~/}" ;;
+    # ~-, ~+, ~user and ~N name folders the hook doesn't track.
+    \~*) printf 'UNKNOWN\n'; return ;;
   esac
   case "$p" in
     /*) ;;
@@ -149,11 +151,20 @@ al_phys() {
   printf '%s\n' "${cur:-/}"
 }
 
+# reviewer_refuse <message> <path>: adds the reason, with a hint when the
+# path is relative after a folder change.
+reviewer_refuse() {
+  case "$2" in
+    /*|'~'|\~/*) al_add_reason "$1" ;;
+    *) if [ "$SEG_DIR" = UNKNOWN ]; then al_add_reason "$1 After cd, pushd or popd, give each path the reviewer writes in full."; else al_add_reason "$1"; fi ;;
+  esac
+}
+
 # reviewer_may_write <abs-path, as joined by al_join>: /dev/null, or a temp
 # folder outside the repo, both with .. folded as text and as the kernel
 # resolves it.
 reviewer_may_write() {
-  local p top root phys folded in_tmp=0 tmpdir="" x
+  local p top ctop root phys folded in_tmp=0 tmpdir="" x
   [ "$1" = UNKNOWN ] && return 1
   # The shell expands globs and braces after the hook has checked the
   # command, so a path with them is refused: name each file.
@@ -172,7 +183,8 @@ reviewer_may_write() {
     [ "$in_tmp" = 1 ] || return 1
   done
   top=$(git -C "$SEG_DIR" rev-parse --show-toplevel 2>/dev/null) || top=""
-  for root in "$top" "${COMMON:-}"; do
+  ctop=$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null) || ctop=""
+  for root in "$top" "$ctop" "${COMMON:-}"; do
     [ -n "$root" ] || continue
     for x in "$root" "$(al_phys "$root")"; do
       for p in "$folded" "$phys"; do
@@ -191,6 +203,7 @@ al_abs() {
     *'$'*|*'`'*) printf 'UNKNOWN'; return ;;
     '~') p=$HOME ;;
     \~/*) p="$HOME/${p#\~/}" ;;
+    \~*) printf 'UNKNOWN'; return ;;
   esac
   case "$p" in
     /*) ;;
@@ -915,7 +928,7 @@ check_segment() {
     prev=""
     for w in "$@"; do
       if [ "$prev" = ">" ] && ! reviewer_may_write "$(al_join "$w" "$SEG_DIR")"; then
-        al_add_reason "The cold reviewer only comments. It doesn't write $w."
+        reviewer_refuse "The cold reviewer only comments. It doesn't write $w." "$w"
       fi
       prev=$w
     done
@@ -1050,7 +1063,7 @@ SOURCES_EOF
         fi
         while IFS= read -r a; do
           [ -n "$a" ] || continue
-          reviewer_may_write "$(al_join "$a" "$SEG_DIR")" || al_add_reason "The cold reviewer only comments. It doesn't change $a ($cmd)."
+          reviewer_may_write "$(al_join "$a" "$SEG_DIR")" || reviewer_refuse "The cold reviewer only comments. It doesn't change $a ($cmd)." "$a"
         done <<TARGETS_EOF
 $targets
 TARGETS_EOF
@@ -1069,11 +1082,19 @@ TARGETS_EOF
   fi
 
   case "$cmd" in
-    cd)
-      if [ -n "${2:-}" ]; then SEG_DIR=$(al_abs "$2" "$SEG_DIR"); else SEG_DIR=$HOME; fi
-      ;;
-    pushd)
-      [ -n "${2:-}" ] && SEG_DIR=$(al_abs "$2" "$SEG_DIR")
+    cd|pushd|popd)
+      # The hook reads a command before it runs, so it can't tell where a
+      # folder change lands: cd - or popd go back, CDPATH redirects a
+      # relative name, a failed cd stays put and a cd in a subshell or a
+      # branch may not apply. So after one, the reviewer's relative write
+      # paths are refused and it names each file in full.
+      if [ "$IS_REVIEWER" = 1 ]; then
+        SEG_DIR=UNKNOWN
+      elif [ "$cmd" = cd ]; then
+        if [ -n "${2:-}" ]; then SEG_DIR=$(al_abs "$2" "$SEG_DIR"); else SEG_DIR=$HOME; fi
+      elif [ "$cmd" = pushd ]; then
+        [ -n "${2:-}" ] && SEG_DIR=$(al_abs "$2" "$SEG_DIR")
+      fi
       ;;
     sh|bash|zsh|dash|ksh)
       n=$#
