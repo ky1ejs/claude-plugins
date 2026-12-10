@@ -105,38 +105,62 @@ is_new_goal_file() {
   [ "$1" != "$AL_RUN_DIR/GOAL.md" ] && [ ! -e "$1" ]
 }
 
-# al_phys <abs-path>: the path with symlinks in the part that exists
-# resolved, so a link in a temp folder can't stand in for a repo path.
-al_phys() {
-  local p=$1 rest="" d t i=0
-  while [ "$p" != / ] && [ ! -e "$p" ] && [ ! -L "$p" ]; do
-    rest="/${p##*/}$rest"
-    p=${p%/*}
-    [ -n "$p" ] || p=/
-  done
-  while [ -L "$p" ] && [ "$i" -lt 20 ]; do
-    t=$(readlink "$p") || break
-    case "$t" in /*) p=$t ;; *) p=${p%/*}/$t ;; esac
-    i=$((i + 1))
-  done
-  if [ -d "$p" ]; then
-    d=$(cd -P "$p" 2>/dev/null && pwd -P) || d=$p
-    printf '%s%s\n' "${d%/}" "$rest"
-  else
-    d=$(cd -P "${p%/*}/" 2>/dev/null && pwd -P) || d=${p%/*}
-    printf '%s/%s%s\n' "${d%/}" "${p##*/}" "$rest"
-  fi
+# al_join <path> <base-dir>: an absolute path, with . and .. left as they
+# are. Prints UNKNOWN for a path the shell would expand.
+al_join() {
+  local p=$1 base=$2
+  case "$p" in
+    *'$'*|*'`'*) printf 'UNKNOWN\n'; return ;;
+    '~') p=$HOME ;;
+    \~/*) p="$HOME/${p#\~/}" ;;
+  esac
+  case "$p" in
+    /*) ;;
+    *) [ "$base" = UNKNOWN ] && { printf 'UNKNOWN\n'; return; }; p="$base/$p" ;;
+  esac
+  printf '%s\n' "$p"
 }
 
-# reviewer_may_write <abs-path>: /dev/null, or a temp folder outside the
-# repo, both as written and with symlinks resolved.
+# al_phys <abs-path>: the path as the kernel reads it, one part at a time
+# from the left, following each symlink (a relative one from the link's own
+# folder) and taking .. after that. Prints UNRESOLVED past 40 links.
+al_phys() {
+  local rest=${1#/} cur="" comp t hops=0
+  while [ -n "$rest" ]; do
+    case "$rest" in
+      */*) comp=${rest%%/*}; rest=${rest#*/} ;;
+      *) comp=$rest; rest="" ;;
+    esac
+    case "$comp" in
+      ''|.) continue ;;
+      ..) cur=${cur%/*}; continue ;;
+    esac
+    if [ -L "$cur/$comp" ]; then
+      hops=$((hops + 1))
+      t=$(readlink "$cur/$comp") || t=""
+      if [ "$hops" -gt 40 ] || [ -z "$t" ]; then printf 'UNRESOLVED\n'; return; fi
+      case "$t" in /*) cur="" ;; esac
+      t=${t#/}
+      if [ -n "$rest" ]; then rest="$t/$rest"; else rest=$t; fi
+      continue
+    fi
+    cur="$cur/$comp"
+  done
+  printf '%s\n' "${cur:-/}"
+}
+
+# reviewer_may_write <abs-path, as joined by al_join>: /dev/null, or a temp
+# folder outside the repo, both with .. folded as text and as the kernel
+# resolves it.
 reviewer_may_write() {
-  local p=$1 top root phys in_tmp=0 tmpdir="" x
-  [ "$p" = /dev/null ] && return 0
-  [ "$p" = UNKNOWN ] && return 1
-  phys=$(al_phys "$p")
+  local p top root phys folded in_tmp=0 tmpdir="" x
+  [ "$1" = UNKNOWN ] && return 1
+  folded=$(al_abs "$1" /)
+  [ "$folded" = /dev/null ] && return 0
+  phys=$(al_phys "$1")
+  [ "$phys" = UNRESOLVED ] && return 1
   [ -n "${TMPDIR:-}" ] && tmpdir=$(al_phys "${TMPDIR%/}")
-  for x in "$p" "$phys"; do
+  for x in "$folded" "$phys"; do
     in_tmp=0
     case "$x" in /tmp/*|/private/tmp/*|/var/folders/*|/private/var/folders/*) in_tmp=1 ;; esac
     if [ -n "${TMPDIR:-}" ]; then
@@ -148,8 +172,9 @@ reviewer_may_write() {
   for root in "$top" "${COMMON:-}"; do
     [ -n "$root" ] || continue
     for x in "$root" "$(al_phys "$root")"; do
-      case "$p" in "$x"|"$x"/*) return 1 ;; esac
-      case "$phys" in "$x"|"$x"/*) return 1 ;; esac
+      for p in "$folded" "$phys"; do
+        case "$p" in "$x"|"$x"/*) return 1 ;; esac
+      done
     done
   done
   return 0
@@ -223,7 +248,7 @@ if [ -n "$PATHS" ]; then
       fi
       # The reviewer may write its review files to a temp folder outside
       # the repo, with a file tool as with the shell.
-      if [ "$IS_REVIEWER" = 1 ] && ! SEG_DIR=$CWD reviewer_may_write "$(al_abs "$p" "$CWD")"; then
+      if [ "$IS_REVIEWER" = 1 ] && ! SEG_DIR=$CWD reviewer_may_write "$(al_join "$p" "$CWD")"; then
         al_add_reason "The cold reviewer only comments. It doesn't edit files ($TOOL)."
       fi
     fi
@@ -822,7 +847,12 @@ check_segment() {
   done
   case "$cmd" in
     rm|rmdir|unlink|mv|cp|ln|tee|truncate|chmod|chown|install|dd|touch|patch|shred) writes=1 ;;
-    sed|perl) case " $* " in *" -i"*) writes=1 ;; esac ;;
+    sed|perl)
+      # -i, alone or in a group (-pi, -ni), or --in-place edits files.
+      for w in "$@"; do
+        case "$w" in --in-place*) writes=1 ;; --*) ;; -*i*) writes=1 ;; esac
+      done
+      ;;
   esac
   [ "$redirect" = 1 ] && writes=1
   for w in "$@"; do
@@ -856,7 +886,7 @@ check_segment() {
   if [ "$IS_REVIEWER" = 1 ]; then
     prev=""
     for w in "$@"; do
-      if [ "$prev" = ">" ] && ! reviewer_may_write "$(al_abs "$w" "$SEG_DIR")"; then
+      if [ "$prev" = ">" ] && ! reviewer_may_write "$(al_join "$w" "$SEG_DIR")"; then
         al_add_reason "The cold reviewer only comments. It doesn't write $w."
       fi
       prev=$w
@@ -867,13 +897,18 @@ check_segment() {
         ;;
       # File commands: every path for these, the target for cp, mv, ln and
       # install, must be in a temp folder outside the repo.
-      rm|rmdir|unlink|touch|mkdir|shred|cp|mv|ln|install)
+      # A link made from a temp folder can point anywhere, and a relative
+      # one is read from the link's own folder, so the reviewer makes none.
+      ln|link)
+        al_add_reason "The cold reviewer only comments. It doesn't make links ($cmd)."
+        ;;
+      rm|rmdir|unlink|touch|mkdir|shred|cp|mv|install)
         # Redirects (already checked above) and their targets are skipped,
         # and so are option values. A -t or --target-directory value (or a
         # shortened --target-directory, which GNU tools accept) is the
         # target. mv and ln check every path: mv removes its sources, and a
         # link to a repo file is a way to write it.
-        local targets="" last="" a k nwords=$# vals tdir="" opts=1 skip=0 count=0 dirs=0
+        local targets="" last="" a k nwords=$# vals tdir="" opts=1 skip=0 count=0 dirs=0 links=0
         case "$cmd" in
           mkdir) vals=m ;;
           touch) vals=drt ;;
@@ -902,7 +937,10 @@ check_segment() {
                 esac
                 continue
                 ;;
-              --*) continue ;;
+              --*)
+                case "$cmd:$a" in cp:--li*|cp:--sy*) links=1 ;; esac
+                continue
+                ;;
               -?*)
                 # A short group: the first letter that takes a value takes
                 # the rest of the word, or the next word.
@@ -911,6 +949,7 @@ check_segment() {
                   ch=${g:0:1}
                   g=${g:1}
                   [ "$cmd" = install ] && [ "$ch" = d ] && dirs=1
+                  case "$cmd:$ch" in cp:l|cp:s) links=1 ;; esac
                   case "$vals" in *"$ch"*) ;; *) continue ;; esac
                   if [ -n "$g" ]; then
                     [ "$ch" = t ] && tdir=$g
@@ -943,9 +982,10 @@ $tdir"
             fi
             ;;
         esac
+        [ "$links" = 1 ] && al_add_reason "The cold reviewer only comments. It doesn't make links (cp)."
         while IFS= read -r a; do
           [ -n "$a" ] || continue
-          reviewer_may_write "$(al_abs "$a" "$SEG_DIR")" || al_add_reason "The cold reviewer only comments. It doesn't change $a ($cmd)."
+          reviewer_may_write "$(al_join "$a" "$SEG_DIR")" || al_add_reason "The cold reviewer only comments. It doesn't change $a ($cmd)."
         done <<TARGETS_EOF
 $targets
 TARGETS_EOF
