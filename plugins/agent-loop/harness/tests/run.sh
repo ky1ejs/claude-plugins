@@ -302,6 +302,16 @@ for c in "git status" "git log --oneline -5" "git diff main...HEAD" "git show HE
   hook 0 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
 hook 0 "author still runs git pull" "$(bash_in "git pull" "$REPO" author)"
+for c in "git worktree add /tmp/cr-x -B main HEAD~1" "git worktree add /tmp/cr-x" "git worktree add /tmp/cr-x main" "git worktree add -d /tmp/cr-x -b y" \
+  "git diff --output=notes.md" "git log --output notes.md" "git -c core.fsmonitor=x status" "git -c core.sshCommand=x fetch" \
+  "git --config-env=core.fsmonitor=X status" "git fetch --upload-pack=x /tmp/r" "git ls-remote --upload-pack=x /tmp/r" "git grep -Ox foo" \
+  "git branch --sort=refname x" "git branch -i x" "git tag --sort=refname v9" "git branch -a x" \
+  "GIT_SSH_COMMAND=x git fetch" "env GIT_EXTERNAL_DIFF=x git diff" "export GIT_CONFIG_PARAMETERS=x; git status"; do
+  hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
+done
+for c in "GIT_PAGER=cat git log -1" "git -c color.ui=never log -1" "git worktree add -d /tmp/cr-x HEAD" "git branch --list --sort=refname 'loop/*'" "git tag --list 'v*'" "git branch -a"; do
+  hook 0 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
+done
 hook 0 "reviewer posts its verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" cold-reviewer)"
 hook 2 "author posts a verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" author)"
 hook 2 "author posts a verdict through the API" "$(bash_in 'gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body="<!-- loop-review: {} -->"' "$REPO" author)"

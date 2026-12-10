@@ -434,12 +434,29 @@ check_push() {
 }
 
 # check_worktree_remove <dir> <words after "remove">...
+# reviewer_env <NAME=value>: git reads some settings from the environment,
+# and these can run a command or point git at another repo.
+reviewer_env() {
+  case "$1" in
+    GIT_PAGER=cat|GIT_TERMINAL_PROMPT=*|GIT_OPTIONAL_LOCKS=*|GIT_TRACE*=*) ;;
+    GIT_*=*|PAGER=*|EDITOR=*|VISUAL=*) al_add_reason "The cold reviewer only comments: ${1%%=*} can make git run a command." ;;
+  esac
+}
+
 # check_reviewer_git <subcommand> <args...>: the cold reviewer runs only git
 # commands that read, fetch remote-tracking refs, or add a worktree in a temp
 # folder, so it can't move a branch, the checkout or the repo's settings.
 check_reviewer_git() {
   local sub=${1:-} a bad="" pos=0 list=0
   [ $# -gt 0 ] && shift
+  # Options of read commands that write a file or run a command.
+  for a in "$@"; do
+    case "$a" in
+      --output|--output=*|--upload-pack*|--receive-pack*|--exec=*|-O*|--open-files-in-pager*|--ext-diff|--textconv)
+        al_add_reason "The cold reviewer only comments: git $sub $a can write a file or run a command."
+        return ;;
+    esac
+  done
   case "$sub" in
     status|log|show|diff|rev-parse|ls-files|ls-tree|ls-remote|cat-file|blame|grep|merge-base|describe|shortlog|rev-list|for-each-ref|show-ref|name-rev|range-diff|diff-tree|diff-index|diff-files|whatchanged|check-ignore|check-attr|count-objects|var|version|help|'')
       return 0 ;;
@@ -455,7 +472,10 @@ check_reviewer_git() {
     branch|tag)
       for a in "$@"; do
         case "$a" in
-          -l|--list|-a|--all|-r|--remotes|-v|-vv|--verbose|--show-current|--contains|--no-contains|--merged|--no-merged|--points-at|--sort=*|--format=*|--column*|--no-column|--color*|--no-color|-i|--ignore-case|--abbrev=*|-n*) list=1 ;;
+          # Only these put branch or tag in list mode; a name with any
+          # other option creates one.
+          -l|--list|--show-current|--contains|--no-contains|--merged|--no-merged|--points-at) list=1 ;;
+          -a|--all|-r|--remotes|-v|-vv|--verbose|--sort=*|--format=*|--column*|--no-column|--color*|--no-color|-i|--ignore-case|--abbrev=*|-n*) ;;
           -*) bad=$a ;;
           *) pos=1 ;;
         esac
@@ -468,16 +488,21 @@ check_reviewer_git() {
         list) ;;
         add)
           shift
-          local path="" skip=0
+          # Only a detached worktree: -b, -B, --orphan or no commit at all
+          # would make or move a branch, and a branch name would tie the
+          # branch to the worktree. Options count wherever they stand.
+          local path="" skip=0 detach=0
           for a in "$@"; do
             if [ "$skip" = 1 ]; then skip=0; continue; fi
             case "$a" in
-              -b|-B|--orphan) bad=$a ;;
+              -b|-B|--orphan|-b*|-B*|--orphan=*|-f|--force|--guess-remote|--track) bad=$a ;;
+              -d|--detach) detach=1 ;;
               --reason) skip=1 ;;
               -*) ;;
-              *) path=$a; break ;;
+              *) [ -z "$path" ] && path=$a ;;
             esac
           done
+          [ -z "$bad" ] && [ "$detach" = 0 ] && bad="worktree add without --detach"
           local wp
           wp=$(al_join "$path" "$SEG_DIR")
           if [ -z "$bad" ] && { [ -z "$path" ] || [ "$wp" = UNKNOWN ] || ! reviewer_may_write "$wp/x"; }; then
@@ -850,10 +875,18 @@ check_segment() {
       # Keywords that start a command in a loop or an if: if, then, do...
       if|then|else|elif|do|while|until|!|coproc) shift ;;
       -*) break ;;
-      *=*) shift ;;
+      *=*)
+        # GIT_SSH_COMMAND, GIT_EXTERNAL_DIFF and others run a command.
+        if [ "$IS_REVIEWER" = 1 ]; then reviewer_env "$1"; fi
+        shift ;;
       *) break ;;
     esac
   done
+  if [ "$IS_REVIEWER" = 1 ] && [ $# -gt 0 ]; then
+    case "$1" in export|declare|typeset|local|readonly)
+      for k in "$@"; do case "$k" in *=*) reviewer_env "$k" ;; esac; done ;;
+    esac
+  fi
   [ $# -gt 0 ] || return 0
   case "$(basename "$1")" in
     sudo|command|builtin|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas|flock|watch)
@@ -1193,7 +1226,21 @@ TARGETS_EOF
       while [ $# -gt 0 ]; do
         case "$1" in
           -C) git_dir=$(al_abs "${2:-}" "$git_dir"); shift 2 ;;
-          -c|--git-dir|--work-tree|--namespace) shift 2 ;;
+          -c)
+            # A setting given here can run a command (core.fsmonitor,
+            # core.sshCommand, diff.external and others), so the reviewer
+            # may set only display ones.
+            if [ "$IS_REVIEWER" = 1 ]; then
+              case "${2:-}" in
+                color.*|core.quotepath=*|core.quotePath=*|core.pager=cat|safe.directory=*) ;;
+                *) al_add_reason "The cold reviewer only comments: git -c ${2:-} can run a command or change the repo." ;;
+              esac
+            fi
+            shift 2 ;;
+          --git-dir|--work-tree|--namespace) shift 2 ;;
+          --config-env*|--exec-path=*)
+            [ "$IS_REVIEWER" = 1 ] && al_add_reason "The cold reviewer only comments: git $1 can run a command."
+            shift ;;
           -*) shift ;;
           *) break ;;
         esac
