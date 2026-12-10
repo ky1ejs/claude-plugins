@@ -214,12 +214,19 @@ split_words() {
       for (i = 1; i <= n; i++) {
         c = substr(text, i, 1)
         if (q == "'"'"'") { if (c == "'"'"'") q = ""; else w = w c; continue }
+        # $'"'"'...'"'"' ends only at a quote no backslash escapes.
+        if (q == "A") {
+          if (c == "\\" && i < n) { i++; w = w substr(text, i, 1); continue }
+          if (c == "'"'"'") q = ""; else w = w c
+          continue
+        }
         if (q == "\"") {
           if (c == "\\" && i < n) { i++; w = w substr(text, i, 1); continue }
           if (c == "\"") q = ""; else w = w c
           continue
         }
         if (c == "\\") { if (i < n) { i++; c2 = substr(text, i, 1); if (c2 != "\n") { w = w c2; inword = 1 } }; continue }
+        if (c == "$" && substr(text, i + 1, 1) == "'"'"'") { q = "A"; inword = 1; i++; continue }
         if (c == "'"'"'" || c == "\"") { q = c; inword = 1; continue }
         if (c == " " || c == "\t") { flush(); continue }
         # { and } group commands only as words of their own; inside a word,
@@ -425,7 +432,7 @@ ${val#event=@}" ;;
     done
     # Full URLs (github.com or an Enterprise host's /api/v3), a query and a
     # trailing slash all name the same endpoint.
-    endpoint=$(printf '%s' "$endpoint" | sed -E 's#^https?://[^/]+/##; s#^api/v3/##; s#^/+##; s#[?#].*$##; s#/+$##; s#^api/graphql$#graphql#')
+    endpoint=$(printf '%s' "$endpoint" | sed -E 's#^https?://[^/]+/##; s#^api/v3/##; s#^/+##; s#[?#].*$##; s#/+$##; s#^api/graphql$#graphql#; s#^repositories/[0-9]+/#repos/_/_/#')
     branch=${branch#refs/heads/}
     method=$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')
     case "$method" in
@@ -645,36 +652,36 @@ EOF3
 check_segment() {
   local depth=$1 cmd i n w prev="" redirect=0 writes=0 git_dir sub
   shift
-  # Drop leading assignments and wrappers, with the wrappers' own options,
-  # so timeout 30 gh ... or nice -n 5 git push is checked as the command.
-  local wrap
+  # Drop leading assignments. A wrapper (timeout 30 gh ..., nice -n 5 git
+  # push) takes options and values the hook can't all know, so check every
+  # tail of its words that starts with a word that isn't an option: the
+  # wrapped command is one of them. A word with a space in it, or env's -S
+  # value, is a command line of its own.
+  local k
   while [ $# -gt 0 ]; do
     case "$1" in
       -*) break ;;
       *=*) shift ;;
-      sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas)
-        wrap=$(basename "$1"); shift
-        while [ $# -gt 0 ]; do
-          case "$wrap:$1" in
-            *:--) shift; break ;;
-            env:-S|env:--split-string)
-              # env -S runs its value as a command line.
-              [ -n "${2:-}" ] && check_command "$2" $((depth + 1)); return 0 ;;
-            env:-S?*) check_command "${1#-S}" $((depth + 1)); return 0 ;;
-            nice:-n|env:-u|env:-C|sudo:-u|sudo:-g|sudo:-C|sudo:-D|doas:-u|exec:-a|xargs:-I|xargs:-n|xargs:-P|xargs:-L|xargs:-d|xargs:-E|xargs:-s|xargs:-a|timeout:-s|timeout:-k|timeout:--signal|timeout:--kill-after|stdbuf:-i|stdbuf:-o|stdbuf:-e|ionice:-c|ionice:-n|ionice:-p)
-              shift 2 ;;
-            *:-*) shift ;;
-            *) break ;;
-          esac
-        done
-        case "$wrap" in
-          # The first word after the options is a value, not the command.
-          timeout|chrt|taskset) [ $# -gt 0 ] && shift ;;
-        esac
-        ;;
       *) break ;;
     esac
   done
+  [ $# -gt 0 ] || return 0
+  case "$(basename "$1")" in
+    sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas)
+      shift
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --split-string=*) check_command "${1#--split-string=}" $((depth + 1)) ;;
+          -[!-]*S?*) k=${1#-}; check_command "${k#*S}" $((depth + 1)) ;;
+          *" "*|*"	"*) check_command "$1" $((depth + 1)) ;;
+          -*) ;;
+          *) check_segment "$depth" "$@" ;;
+        esac
+        shift
+      done
+      return 0
+      ;;
+  esac
   [ $# -gt 0 ] || return 0
   cmd=$(basename "$1")
 
@@ -838,11 +845,29 @@ if [ -n "$CMD" ]; then
   # except the body of a heredoc that cat writes to a file with a quoted
   # delimiter (cat > f <<'X', no pipe on the line), which is data such as a
   # review, not a command: a review that names `gh pr merge` in backticks
-  # runs nothing. The body is skipped only when nothing follows its closing
+  # runs nothing. The body is skipped only when the cat line really starts a
+  # heredoc: no quote, backtick or $'...' is open before it and no earlier
+  # line has a heredoc, so a fake cat line inside a string can't hide what
+  # follows. It is also skipped only when nothing follows its closing
   # delimiter, since a later line could run the file. Any other heredoc,
-  # here-string or a delimiter the hook can't read is checked. A pattern that
-  # won't parse blocks, so a typo can't switch a stop off.
+  # here-string or a delimiter the hook can't read is checked. A pattern
+  # that won't parse blocks, so a typo can't switch a stop off.
   DENY_TEXT=$(printf '%s\n' "$CMD" | awk '
+    # Quote state after the first n characters of str, carried across lines.
+    function scan(str, n,   i, c) {
+      for (i = 1; i <= n; i++) {
+        c = substr(str, i, 1)
+        if (esc) { esc = 0; continue }
+        if (qs == "\047") { if (c == "\047") qs = ""; continue }
+        if (c == "\\") { esc = 1; continue }
+        if (qs == "A") { if (c == "\047") qs = ""; continue }
+        if (qs == "\"") { if (c == "\"") qs = ""; continue }
+        if (qs == "`") { if (c == "`") qs = ""; continue }
+        if (c == "$" && substr(str, i + 1, 1) == "\047") { qs = "A"; i++; continue }
+        if (c == "\047" || c == "\"" || c == "`") qs = c
+      }
+      esc = 0
+    }
     { full = full $0 "\n" }
     skip != "" { t = $0; sub(/^\t+/, "", t); if (t == skip) { skip = ""; closed = 1 }; next }
     END { printf "%s", (late ? full : kept) }
@@ -853,11 +878,22 @@ if [ -n "$CMD" ]; then
       # and backticks inside the body.
       # Not a process substitution such as cat > >(bash), and the delimiter
       # must end at a space or the line end, so a partly quoted one is checked.
-      if ($0 ~ /^[[:space:]]*cat[[:space:]]/ && $0 ~ />/ && $0 !~ /[|;&]/ && $0 !~ /<<</ && $0 !~ /[<>]\(/ &&
+      if (!closed && !heredoc && qs == "" &&
+          $0 ~ /^[[:space:]]*cat[[:space:]]/ && $0 ~ />/ && $0 !~ /[|;&]/ && $0 !~ /<<</ && $0 !~ /[<>]\(/ &&
           match($0, /<<-?[[:space:]]*(\047[^\047]+\047|"[^"]+"|\\[A-Za-z0-9_.-]+)/) &&
           substr($0, RSTART + RLENGTH, 1) ~ /^([[:space:]]|)$/) {
-        d = substr($0, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047\\]/, "", d); skip = d
+        start = RSTART; len = RLENGTH
+        scan($0, start - 1)
+        if (qs == "") {
+          d = substr($0, start, len); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047\\]/, "", d); skip = d
+          next
+        }
+        scan(substr($0, start), length($0) - start + 1)
+        heredoc = 1
+        next
       }
+      if ($0 ~ /<</) heredoc = 1
+      scan($0, length($0))
     }')
   check_command "$DENY_TEXT" 0
 

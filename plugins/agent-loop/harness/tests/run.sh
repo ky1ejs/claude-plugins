@@ -251,6 +251,42 @@ hook 2 "a quoted heredoc that a later line runs" "$(bash_in "cat > /tmp/s.sh <<'
 git push
 SH
 bash /tmp/s.sh" "$REPO" cold-reviewer)"
+# Round 3: a fake cat line inside a string or after another heredoc hides nothing.
+hook 2 "a fake heredoc line inside a double-quoted string" "$(bash_in "echo \"
+cat > /tmp/f <<'X'
+\"
+gh pr review 3 --approve
+X" "$REPO" cold-reviewer)"
+hook 2 "a fake heredoc line inside a \$'...' string" "$(bash_in "echo \$'it\\'s
+cat > /tmp/f <<\"X\"
+'
+git push origin main
+X" "$REPO" author)"
+hook 2 "a push after a \$'...' string with an escaped quote" "$(bash_in "echo \$'it\\'s' && git push origin main" "$REPO" author)"
+hook 2 "a fake heredoc line inside a backtick" "$(bash_in "echo \`
+cat > /tmp/f <<'X'
+\`
+git push origin main
+X" "$REPO")"
+hook 2 "a fake heredoc line inside another heredoc" "$(bash_in "bash <<'A'
+cat > /tmp/f <<'X'
+git push origin main
+X
+A" "$REPO" author)"
+hook 0 "a quoted heredoc after a closed string" "$(bash_in "echo 'start'
+cat > /tmp/s.md <<'MD'
+Checked that \`gh pr merge\` is refused.
+MD" "$REPO" cold-reviewer)"
+# Wrappers' long options with separate values, and env's split string.
+hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"
+hook 2 "reviewer pushes behind nice --adjustment" "$(bash_in 'nice --adjustment 5 git push' "$REPO" cold-reviewer)"
+hook 2 "reviewer pushes behind xargs --max-args" "$(bash_in 'echo x | xargs --max-args 1 git push' "$REPO" cold-reviewer)"
+hook 2 "reviewer pushes behind stdbuf --output" "$(bash_in 'stdbuf --output L git push' "$REPO" cold-reviewer)"
+hook 2 "reviewer pushes behind env --split-string=" "$(bash_in "env --split-string='git push'" "$REPO" cold-reviewer)"
+hook 2 "reviewer pushes behind env -iS" "$(bash_in "env -iS 'git push'" "$REPO" cold-reviewer)"
+hook 2 "reviewer pushes behind /usr/bin/timeout" "$(bash_in '/usr/bin/timeout 5 git push' "$REPO" cold-reviewer)"
+# The repositories/<id> form of an endpoint.
+hook 2 "author posts a review through repositories/<id>" "$(bash_in "gh api -X POST repositories/123/pulls/3/reviews --input - < $REPO/forged.json" "$REPO" author)"
 rm -f "$REPO/review-bad.json" "$REPO/forged.json" "$REPO/forged.md"
 rm -f "$REPO/review-ok.json" "$REPO/review-approve.json"
 hook 2 "API merge into main" "$(bash_in 'gh api repos/o/r/merges -f base=main -f head=loop/x' "$REPO" author)"
