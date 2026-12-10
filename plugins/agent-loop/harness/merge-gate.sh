@@ -97,36 +97,33 @@ CHECKS_EOF
 fi
 
 # Main itself is green, or this PR is the fix for it: labelled main-fix, with
-# every check that fails on main passing on the PR's head.
+# every check and status that fails on main passing on the PR's head.
 main_fix=$(printf '%s' "$info" | jq -r '[(.labels // [])[].name] | index("main-fix") != null')
 passed_on_pr=$(printf '%s' "$checks" | awk -F'\t' '$2 == "SUCCESS" { print $1 }')
-if main_bad=$(api "repos/$repo/commits/$base/check-runs?per_page=100" --jq '
-    [.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name] | join(", ")' 2>/dev/null); then
-  if [ -n "$main_bad" ]; then
-    if [ "$main_fix" = true ]; then
-      not_fixed=""
-      while IFS= read -r bad_check; do
-        [ -n "$bad_check" ] || continue
-        printf '%s\n' "$passed_on_pr" | grep -qxF -- "$bad_check" || not_fixed="$not_fixed${not_fixed:+, }$bad_check"
-      done <<MAIN_EOF
-$(printf '%s' "$main_bad" | sed 's/, /\n/g')
-MAIN_EOF
-      [ -z "$not_fixed" ] || fail "$base is red, and this main-fix PR hasn't passed: $not_fixed."
-    else
-      fail "$base is red: $main_bad. Fix main first (LOOP.md: Watching main)."
-    fi
-  fi
+# One name per line: matrix jobs like "test (ubuntu-latest, 20)" hold commas.
+main_bad=""
+if runs=$(api "repos/$repo/commits/$base/check-runs?per_page=100" --jq '
+    .check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name' 2>/dev/null); then
+  main_bad=$runs
 else
   fail "Couldn't read $base's checks."
 fi
-main_state=$(api "repos/$repo/commits/$base/status" --jq '.state' 2>/dev/null)
-case "$main_state" in
-  failure|error)
-    # A main-fix PR passes here only if its own checks ran and all passed (above).
-    if [ "$main_fix" != true ] || [ -z "$checks" ]; then
-      fail "$base's commit status is $main_state."
-    fi ;;
-esac
+if statuses=$(api "repos/$repo/commits/$base/status" --jq '.statuses[] | select(.state == "failure" or .state == "error") | .context' 2>/dev/null); then
+  main_bad=$(printf '%s\n%s\n' "$main_bad" "$statuses" | awk 'NF')
+else
+  fail "Couldn't read $base's commit statuses."
+fi
+join_lines() { awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 }'; }
+if [ -n "$main_bad" ]; then
+  if [ "$main_fix" = true ]; then
+    not_fixed=$(printf '%s\n' "$main_bad" | while IFS= read -r bad_check; do
+      printf '%s\n' "$passed_on_pr" | grep -qxF -- "$bad_check" || printf '%s\n' "$bad_check"
+    done | join_lines)
+    [ -z "$not_fixed" ] || fail "$base is red, and this main-fix PR hasn't passed: $not_fixed."
+  else
+    fail "$base is red: $(printf '%s\n' "$main_bad" | join_lines). Fix main first (LOOP.md: Watching main)."
+  fi
+fi
 
 # The cold review's verdict.
 if verdict=$("$HARNESS_DIR/review-verdict.sh" "$number" "$DIR" "$repo" 2>&1); then

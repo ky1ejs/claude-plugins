@@ -183,7 +183,7 @@ mkdir -p "$FAKE/bin"
 cat > "$FAKE/bin/gh" <<'GH'
 #!/usr/bin/env bash
 # Answers from files in $FAKE_GH: pr.json, reviews.json (REST reviews), behind, main-runs.json,
-# main-status, threads.
+# main-status (failing status contexts on main, one per line), threads.
 [ -z "${FAKE_GH_LOG:-}" ] || printf '%s\n' "$*" >> "$FAKE_GH_LOG"
 # changes-<sha> files hold a commit's changes against the base (head: changes-abc).
 case "$*" in
@@ -191,7 +191,7 @@ case "$*" in
   *"/reviews"*) cat "$FAKE_GH/reviews.json" ;;
   *compare*behind_by*) cat "$FAKE_GH/behind" ;;
   *compare*) all="$*"; sha=${all##*...}; sha=${sha%% *}; cat "$FAKE_GH/changes-$sha" 2>/dev/null || echo "[\"$sha\"]" ;;
-  *check-runs*) jq -r '[.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name] | join(", ")' "$FAKE_GH/main-runs.json" ;;
+  *check-runs*) jq -r '.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name' "$FAKE_GH/main-runs.json" ;;
   *"/status"*) cat "$FAKE_GH/main-status" ;;
   *graphql*) cat "$FAKE_GH/threads" ;;
   *) echo "fake gh: unhandled: $*" >&2; exit 1 ;;
@@ -214,7 +214,7 @@ J
   rm -f "$FAKE"/changes-*
   echo 0 > "$FAKE/behind"
   echo '{"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}' > "$FAKE/main-runs.json"
-  echo success > "$FAKE/main-status"
+  : > "$FAKE/main-status"
   echo 0 > "$FAKE/threads"
 }
 
@@ -237,8 +237,11 @@ good_state; echo '{"check_runs":[{"name":"build","status":"completed","conclusio
 # The fix for a red main may merge: labelled main-fix, and main's failing check passed on the PR.
 good_state; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main red, main-fix PR passes main's failing check"
 good_state; echo '{"check_runs":[{"name":"build","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "main red, main-fix PR didn't run main's failing check"
-good_state; echo failure > "$FAKE/main-status"; gate 1 "main commit status red"
-good_state; echo failure > "$FAKE/main-status"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main commit status red, main-fix PR with passing checks"
+good_state; echo ci/external > "$FAKE/main-status"; gate 1 "main commit status red"
+good_state; echo ci/external > "$FAKE/main-status"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "main commit status red, main-fix PR never ran that status"
+good_state; echo loop-review > "$FAKE/main-status"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main commit status red, main-fix PR passed that status"
+# A matrix job's name holds a comma; it must still match the PR's check.
+good_state; echo '{"check_runs":[{"name":"test (ubuntu-latest, 20)","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]} | .statusCheckRollup[0].name="test (ubuntu-latest, 20)"' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main red on a matrix job, main-fix PR passed it"
 good_state; echo 2 > "$FAKE/threads"; gate 1 "unresolved threads"
 good_state; echo '[]' > "$FAKE/reviews.json"; gate 1 "no verdict"
 good_state; echo '[{"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 1, \"nonblocking\": 0} -->"}]' > "$FAKE/reviews.json"; gate 1 "blocking findings"
