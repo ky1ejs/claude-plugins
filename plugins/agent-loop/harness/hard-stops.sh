@@ -346,6 +346,9 @@ check_gh() {
     MERGE_PRS="$MERGE_PRS ${pr:-CURRENT}@${repo:--}"
     return 0
   fi
+  if [ "${1:-}" = repo ] && [ "${2:-}" = edit ]; then
+    al_add_reason "A change to the repo's own settings. The loop doesn't change those."
+  fi
   if [ "${1:-}" = api ]; then
     pr=$(printf '%s' "$all" | sed -nE 's#.*repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/(merge|ccr/auto_merge).*#\2@\1#p' | head -n 1)
     [ -n "$pr" ] && MERGE_PRS="$MERGE_PRS $pr"
@@ -356,26 +359,29 @@ check_gh() {
     # inside field values. Values gh reads from a file (--input, -F x=@file)
     # can't be checked here, so the writes that need them are refused, and the
     # reviewer's files are read for the checks below.
-    local endpoint="" method="" fields=0 input=0 branch="" branch_file=0 query_file=0 files="" next="skip" writes=0 val
+    local endpoint="" method="" fields=0 input=0 branch="" branch_file=0 query_file=0 files="" filetext="" next="skip" writes=0 val ftype
     for tok in "$@"; do
       if [ -n "$next" ]; then
         case "$next" in
           method) method=$tok ;;
-          field) val=$tok ;;
+          field|rawfield) val=$tok ;;
           input) files="$files
 $tok" ;;
         esac
-        [ "$next" = field ] || { next=""; continue; }
+        case "$next" in field) ftype=F ;; rawfield) ftype=f ;; *) next=""; continue ;; esac
         next=""
       else
-        val=""
+        val="" ftype=""
         case "$tok" in
           -X|--method) next=method; continue ;;
           --method=*) method=${tok#--method=}; continue ;;
           -X?*) method=${tok#-X}; continue ;;
-          -f|-F|--field|--raw-field) fields=1; next=field; continue ;;
-          -f?*|-F?*) fields=1; val=${tok#-?} ;;
-          --field=*|--raw-field=*) fields=1; val=${tok#*=} ;;
+          -F|--field) fields=1; next=field; continue ;;
+          -f|--raw-field) fields=1; next=rawfield; continue ;;
+          -F?*) fields=1; ftype=F; val=${tok#-F} ;;
+          -f?*) fields=1; ftype=f; val=${tok#-f} ;;
+          --field=*) fields=1; ftype=F; val=${tok#--field=} ;;
+          --raw-field=*) fields=1; ftype=f; val=${tok#--raw-field=} ;;
           --input) input=1; next=input; continue ;;
           --input=*) input=1; files="$files
 ${tok#--input=}"; continue ;;
@@ -384,13 +390,14 @@ ${tok#--input=}"; continue ;;
           *) [ -n "$endpoint" ] || endpoint=$tok; continue ;;
         esac
       fi
-      case "$val" in
-        branch=@*) branch_file=1 ;;
-        branch=*) branch=${val#branch=} ;;
-      esac
-      case "$val" in query=@*) query_file=1 ;; esac
-      case "$val" in *=@*) files="$files
-${val#*=@}" ;; esac
+      # gh reads a file only for -F values that start with @.
+      if [ "$ftype" = F ] && [ "${val#*=}" != "$val" ] && [ "${val#*=}" != "${val#*=@}" ]; then
+        files="$files
+${val#*=@}"
+        case "$val" in branch=*) branch_file=1 ;; query=*) query_file=1 ;; esac
+      else
+        case "$val" in branch=*) branch=${val#branch=} ;; esac
+      fi
     done
     endpoint=${endpoint#/}
     branch=${branch#refs/heads/}
@@ -403,12 +410,20 @@ ${val#*=@}" ;; esac
       case "$endpoint" in
         repos/*/git/refs*|repos/*/merges|repos/*/merges\?*|repos/*/merge-upstream*|repos/*/branches/*/rename*)
           al_add_reason "A branch change through the API, which the push rules and merge gate can't check. Use git push, or gh pr merge for a merge." ;;
+        repos/*/branches/*/protection*|repos/*/rulesets*)
+          al_add_reason "A change to branch protection or rulesets. The loop doesn't change those." ;;
         repos/*/contents/*)
           if [ "$input" = 1 ] || [ "$branch_file" = 1 ]; then
             al_add_reason "A file write through the API whose branch comes from a file, which the hook can't read. Send the fields with -F content=@<file> -f branch=<media branch>."
           elif [ -z "$branch" ] || [ "$branch" = "$MAIN_BRANCH" ] || [ "$branch" = main ] || [ "$branch" = master ]; then
             al_add_reason "A file write through the API to ${branch:-the default branch}. Only merges reach $MAIN_BRANCH; name the media branch with -f branch=<name>."
           fi ;;
+      esac
+      # The repo's own settings, such as its default branch: repos/<owner>/<repo>.
+      case "$endpoint" in
+        repos/*/*/*) ;;
+        repos/*/*) [ "$method" = PATCH ] || [ "$method" = DELETE ] || [ -z "$method" ] &&
+          al_add_reason "A change to the repo's own settings. The loop doesn't change those." ;;
       esac
     fi
     if [ "$endpoint" = graphql ]; then
@@ -422,9 +437,15 @@ ${val#*=@}" ;; esac
       local f
       while IFS= read -r f; do
         [ -n "$f" ] || continue
-        case "$f" in /*) ;; *) f="$CWD/$f" ;; esac
+        case "$f" in
+          /*) ;;
+          *) case "$CMD" in
+               *cd\ *|*pushd\ *) al_add_reason "The review's file $f is a relative path in a command that changes folder, so the hook can't tell which file gh reads. Give its absolute path."; continue ;;
+             esac
+             f="$CWD/$f" ;;
+        esac
         if [ -f "$f" ] && [ -r "$f" ]; then
-          all="$all $(head -c 1048576 "$f" | tr '\n' ' ')"
+          filetext="$filetext $(head -c 1048576 "$f" | tr '\n' ' ')"
         else
           al_add_reason "The review's file $f can't be read from $CWD, so the hook can't check it. Give its absolute path."
         fi
@@ -435,7 +456,7 @@ EOF2
     if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
       al_add_reason "A merge through the GraphQL API, which the merge gate can't check. Merge with gh pr merge <number>."
     fi
-    if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq 'event[=:"[:space:]]+"?(APPROVE|REQUEST_CHANGES)|/reviews/[0-9]+/events|resolveReviewThread|/resolve([[:space:]]|$)|dismissals'; then
+    if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all $filetext" | grep -Eq 'event[=:"[:space:]]+"?(APPROVE|REQUEST_CHANGES)|/reviews/[0-9]+/events|resolveReviewThread|/resolve([[:space:]]|$)|dismissals'; then
       al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads."
     fi
   fi

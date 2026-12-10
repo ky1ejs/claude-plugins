@@ -173,7 +173,7 @@ hook 0 "thread reply that quotes a contents path" "$(bash_in 'gh api repos/o/r/p
 hook 2 "API file write with --input" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png --input body.json' "$REPO" author)"
 hook 0 "API file write with the content from a file" "$(bash_in 'gh api -X PUT repos/o/r/contents/abc-12/a.png -f message=x -F content=@a.b64 -f branch=loop-media' "$REPO" author)"
 hook 2 "GraphQL commit on a branch" "$(bash_in 'gh api graphql -f query="mutation { createCommitOnBranch(input: {}) { commit { oid } } }"' "$REPO" author)"
-printf '%s' '{"event": "COMMENT", "body": "x"}' > "$REPO/review-ok.json"
+printf '%s' '{"event": "COMMENT", "body": "Mentions mergeBranch in passing."}' > "$REPO/review-ok.json"
 printf '%s' '{"event": "APPROVE", "body": "x"}' > "$REPO/review-approve.json"
 hook 0 "reviewer posts a comment review with --input" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input review-ok.json' "$REPO" cold-reviewer)"
 hook 2 "reviewer approves with --input" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input review-approve.json' "$REPO" cold-reviewer)"
@@ -185,6 +185,14 @@ hook 2 "GraphQL ref change at /graphql" "$(bash_in 'gh api /graphql -f query="mu
 hook 2 "GraphQL query from a file" "$(bash_in 'gh api graphql -F query=@q.graphql' "$REPO" author)"
 hook 2 "API file write with the branch from a file" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png -F content=@a.b64 -F branch=@b.txt' "$REPO" author)"
 hook 2 "API file write to refs/heads/main" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png -F content=@a.b64 -f branch=refs/heads/main' "$REPO" author)"
+hook 0 "thread reply that quotes a -F file field" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -f body="use -F content=@clip.b64 here"' "$REPO" cold-reviewer)"
+hook 0 "raw field that starts with @" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png -F content=@a.b64 -f branch=@media' "$REPO" author)"
+hook 2 "reviewer's relative --input after cd" "$(bash_in 'cd /tmp && gh api -X POST repos/o/r/pulls/3/reviews --input review.json' "$REPO" cold-reviewer)"
+hook 2 "API branch protection removal" "$(bash_in 'gh api -X DELETE repos/o/r/branches/main/protection' "$REPO" author)"
+hook 2 "API ruleset change" "$(bash_in 'gh api -X PUT repos/o/r/rulesets/5 --input rules.json' "$REPO" author)"
+hook 2 "API default branch change" "$(bash_in 'gh api -X PATCH repos/o/r -f default_branch=loop/x' "$REPO" author)"
+hook 2 "gh repo edit" "$(bash_in 'gh repo edit --default-branch loop/x' "$REPO" author)"
+hook 0 "API read of the repo" "$(bash_in 'gh api repos/o/r --jq .default_branch' "$REPO" author)"
 
 # --- other tools' input shapes -------------------------------------------------------------------
 
@@ -284,6 +292,10 @@ if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 102 ]; then ok; 
 good_state; jq '. + [{"id":107,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Agree with the loop-review: verdict above."}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
 out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
 if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 102 ]; then ok; else bad "review-verdict: loop-review: mid-sentence isn't a review verdict" "$out"; fi
+
+good_state; jq '. + [{"id":108,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Two blocking. <!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 2, \"nonblocking\": 0} -->"}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
+out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
+if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 108 ]; then ok; else bad "review-verdict: a marker after text on its line still counts" "$out"; fi
 
 # The CI template copies review-verdict.sh's selection; keep the two the same.
 sel() { grep -E 'select\(\(\.body|match\("<!--' "$1" | sed -E 's/^[[:space:]|]+//'; }

@@ -64,7 +64,7 @@ fi
 latest=$(printf '%s' "$reviews" | jq -c --arg who "$REVIEWER" '
   [ .[]
     | select($who == "" or .user.login == $who)
-    | select((.body // "") | test("(^|\\n)\\s*(<!--\\s*)?loop-review\\s*:"))
+    | select((.body // "") | test("<!--\\s*loop-review\\s*:|(^|\\n)\\s*loop-review\\s*:"))
     | {t: (.submitted_at // ""), id: .id, commit: .commit_id, login: .user.login,
        line: (([(.body // "") | match("<!--\\s*loop-review:\\s*(\\{[^}]*\\})\\s*-->"; "g") | .captures[0].string] | last) // "")} ]
   | sort_by(.t) | last // empty')

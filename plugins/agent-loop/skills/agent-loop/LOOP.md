@@ -54,10 +54,12 @@ A pre-tool hook runs a script, not a model, before every shell command, file rea
 - deploy or apply to a live environment (the deploy commands named in `GOAL.md`)
 - read or write credential files: `.env*`, keys and certificates, `~/.ssh`, cloud and package-registry credentials
 - run a migration against a real database
-- change CI configuration, branch protection, the hook and harness settings themselves, or `.loop/settings.md` outside intake
+- change CI configuration, branch protection or rulesets, the repo's own settings (such as its default branch), or the hook and harness settings themselves
 - match anything under **Ask first** in `GOAL.md` that a command pattern can express (its `- deny:` lines)
 - remove a worktree the loop didn't create
 - merge a PR that fails the merge gate in step 9 (`harness/merge-gate.sh`)
+
+Changing `.loop/settings.md` outside intake needs the human too. The hook can't tell intake from later, so that one rests on you and on the review of the PR that lands it.
 
 Where your agent doesn't run the plugin's hooks, follow this list yourself, and run `harness/merge-gate.sh <pr>` before every merge. This list is the security boundary. A permission classifier, such as auto mode's, is a second look on top of it, not a replacement. Every subagent runs under the same hook.
 
@@ -291,7 +293,7 @@ Every author comment starts with its owner ID in brackets, such as `[abc-12/auth
 
 **Limits.** Both counts record attempts that have finished, so the last allowed attempt always runs to the end:
 
-- `tries` counts failed approaches. It starts at 0. Add one when an author's approach fails, with the reason in a task comment. An author that ends without reporting back while you are running (a crash, or out of context) also counts, if it pushed nothing since it started, so an author that keeps dying without progress still reaches the limit. That approach isn't recorded as failed, so the next author may try it again. An author lost to your own restart doesn't count.
+- `tries` counts failed approaches. It starts at 0. Add one when an author's approach fails, with the reason in a task comment. An author that ends without reporting back while you are running (a crash, or out of context) also counts, if it pushed nothing since it started, so an author that keeps dying without progress still reaches the limit. That approach isn't recorded as failed, so the next author may try it again. An author lost to your own restart doesn't count. A reviewer that ends without posting a review the script can count (no new `review_id`) counts too, so a reviewer that keeps failing also reaches the limit instead of starting a new reviewer every round.
 - `review_cycle` counts reviews read. The latest review is the newest one with a `loop-review:` marker, well formed or not, and `harness/review-verdict.sh` prints its ID as `review_id`; replies on threads don't count. A review whose line won't parse still counts: the script's message names its `review_id`, and that review needs a new reviewer, not an author. When that ID differs from `counted_review`, add one and set `counted_review` to that ID, in the same write. A review is counted once however many times it is read, and a reviewer started twice after a restart costs one cycle per review it posts.
 
 A task is at a limit when `tries` has reached the failure limit in `GOAL.md`, or `review_cycle` has reached the review-cycle limit and that latest review shows blocking findings or its `loop-review` line won't parse. A task past its review-cycle limit with only non-blocking findings left isn't at a limit: an author still answers those. Only the human's answer to the limit's question resets a count (step 5).
