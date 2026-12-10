@@ -986,7 +986,7 @@ fi
 
 # --- the merge gate ----------------------------------------------------------------
 
-for item in $(printf '%s\n' $MERGE_PRS | sort -u); do
+for item in $(printf '%s' "$MERGE_PRS" | tr ' ' '\n' | sort -u); do
   pr=${item%@*}
   repo=${item#*@}
   [ "$repo" = - ] && repo=""
