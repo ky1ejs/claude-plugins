@@ -684,13 +684,17 @@ if [ -n "$CMD" ]; then
   # Deny patterns from GOAL.md run on the whole command text, except the
   # body of a heredoc that cat writes to a file with a quoted delimiter
   # (cat > f <<'X', no pipe on the line), which is data such as a review,
-  # not a command. Any other heredoc, here-string or a delimiter the hook
-  # can't read is checked. A pattern that won't parse blocks, so a typo can't
-  # switch a stop off.
+  # not a command. The body is skipped only when nothing follows its closing
+  # delimiter, since a later line could run the file. Any other heredoc,
+  # here-string or a delimiter the hook can't read is checked. A pattern that
+  # won't parse blocks, so a typo can't switch a stop off.
   DENY_TEXT=$(printf '%s\n' "$CMD" | awk '
-    skip != "" { t = $0; sub(/^\t+/, "", t); if (t == skip) skip = ""; next }
+    { full = full $0 "\n" }
+    skip != "" { t = $0; sub(/^\t+/, "", t); if (t == skip) { skip = ""; closed = 1 }; next }
+    END { printf "%s", (late ? full : kept) }
     {
-      print
+      if (closed && $0 ~ /[^[:space:]]/) late = 1
+      kept = kept $0 "\n"
       # Only a quoted delimiter: with a bare one, bash still runs $(...)
       # and backticks inside the body.
       if ($0 ~ /^[[:space:]]*cat[[:space:]]/ && $0 ~ />/ && $0 !~ /[|;&]/ && $0 !~ /<<</ &&

@@ -392,6 +392,10 @@ npm run deploy" "$REPO" author)"
 hook 2 "a heredoc piped to bash still meets the deny patterns" "$(bash_in "cat <<'SH' | bash
 npm run deploy
 SH" "$REPO" author)"
+hook 2 "a heredoc written to a script that the command then runs" "$(bash_in "cat > /tmp/d.sh <<'EOF2'
+npm run deploy
+EOF2
+bash /tmp/d.sh" "$REPO" author)"
 hook 2 "a here-string doesn't hide the rest" "$(bash_in "cat > /tmp/x <<< word; npm run deploy" "$REPO" author)"
 hook 2 "reviewer writes and posts its review in one command" "$(bash_in "cat > /tmp/rv-new-$$.json <<'JSON'
 {\"event\": \"COMMENT\"}
