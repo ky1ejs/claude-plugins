@@ -273,7 +273,7 @@ cat > /tmp/f <<'X'
 git push origin main
 X
 A" "$REPO" author)"
-hook 0 "a quoted heredoc after a closed string" "$(bash_in "echo 'start'
+hook 2 "a heredoc after another line is checked whole" "$(bash_in "echo 'start'
 cat > /tmp/s.md <<'MD'
 Checked that \`gh pr merge\` is refused.
 MD" "$REPO" cold-reviewer)"
@@ -294,7 +294,7 @@ cat > /tmp/f <<'X'
 '
 git push origin main
 X" "$REPO" author)"
-hook 0 "a heredoc after a comment with a quote" "$(bash_in "# write the summary, don't post yet
+hook 2 "a heredoc after a comment is checked whole" "$(bash_in "# write the summary, don't post yet
 cat > /tmp/s.md <<'MD'
 Checked that \`gh pr merge\` is refused.
 MD" "$REPO" cold-reviewer)"
@@ -308,6 +308,34 @@ cat > /tmp/f <<'X'
 '
 git push origin main
 X" "$REPO" author)"
+# Round 6: only a heredoc on the command's first line, to a plain path, is skipped.
+hook 2 "nested subshells with a comment don't hide a fake heredoc" "$(bash_in '((echo a) # `
+); echo '"'"'`
+cat > /tmp/f <<\X
+'"'"'
+git push origin main
+X' "$REPO" author)"
+hook 2 "nested subshells hide no approval" "$(bash_in '((echo a) # `
+); echo '"'"'`
+cat > /tmp/f <<\X
+'"'"'
+gh pr review 3 --approve
+X' "$REPO" cold-reviewer)"
+hook 2 "nested subshells with a double quote in a comment hide nothing" "$(bash_in '((echo a) # "
+); echo '"'"'"
+cat > /tmp/f <<\X
+'"'"'
+git push origin main
+X' "$REPO" author)"
+hook 2 "a heredoc to a quoted path is checked whole" "$(bash_in "cat > \"/tmp/f <<'X'\"
+git push origin main
+X" "$REPO" author)"
+hook 2 "a quote in a comment inside backticks hides nothing" "$(bash_in 'x=`# don'"'"'t`; git push origin main' "$REPO" author)"
+hook 0 "a heredoc on the first line after blank lines" "$(bash_in "
+cat > /tmp/s.md <<'MD'
+Checked that \`gh pr merge\` is refused.
+MD
+" "$REPO" cold-reviewer)"
 # Wrappers' long options with separate values, and env's split string.
 hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes behind nice --adjustment" "$(bash_in 'nice --adjustment 5 git push' "$REPO" cold-reviewer)"

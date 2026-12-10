@@ -228,7 +228,12 @@ split_words() {
         if (c == "\\") { if (i < n) { i++; c2 = substr(text, i, 1); if (c2 != "\n") { w = w c2; inword = 1 } }; continue }
         # A # that starts a word starts a comment, to the line end, in the
         # pass that reads comments (see SPLIT_COMMENTS).
-        if (comments == 1 && c == "#" && !inword) { while (i < n && substr(text, i + 1, 1) != "\n") i++; continue }
+        # Inside backticks a comment ends at the closing backtick.
+        if (comments == 1 && c == "#" && !inword) {
+          while (i < n && substr(text, i + 1, 1) != "\n" && !(bt && substr(text, i + 1, 1) == "`")) i++
+          continue
+        }
+        if (c == "`") bt = !bt
         if (c == "$" && substr(text, i + 1, 1) == "'"'"'") { q = "A"; inword = 1; i++; continue }
         if (c == "'"'"'" || c == "\"") { q = c; inword = 1; continue }
         if (c == " " || c == "\t") { flush(); continue }
@@ -860,70 +865,28 @@ if [ -n "$CMD" ]; then
   TOP_SEGMENTS=$(count_segments "$CMD")
 
   # The command checks and GOAL.md's deny patterns read the command text,
-  # except the body of a heredoc that cat writes to a file with a quoted
-  # delimiter (cat > f <<'X', no pipe on the line), which is data such as a
-  # review, not a command: a review that names `gh pr merge` in backticks
-  # runs nothing. The body is skipped only when the cat line really starts a
-  # heredoc: no quote, backtick or $'...' is open before it and no earlier
-  # line has a heredoc, so a fake cat line inside a string can't hide what
-  # follows. It is also skipped only when nothing follows its closing
-  # delimiter, since a later line could run the file. Any other heredoc,
-  # here-string or a delimiter the hook can't read is checked. A pattern
+  # except the body of a heredoc that cat writes to a file, which is data
+  # such as a review, not a command: a review that names `gh pr merge` in
+  # backticks runs nothing. The body is skipped only in one plain shape, so
+  # the hook never has to guess at the shell's quoting: the command's first
+  # line is cat > <plain path> <<'X' (or <<"X" or <<\X) and nothing else,
+  # and nothing but blank lines follows the closing delimiter, since a later
+  # line could run the file. Any other heredoc is checked whole. A pattern
   # that won't parse blocks, so a typo can't switch a stop off.
   DENY_TEXT=$(printf '%s\n' "$CMD" | awk '
-    # Quote state after the first n characters of str, carried across lines.
-    # pc is the last character read, to tell a # that starts a comment (at
-    # a word start) from one inside a word. full is set when str is a whole
-    # line: a backslash at its end joins the next line to this one.
-    function scan(str, n, full,   i, c) {
-      cmt = 0
-      for (i = 1; i <= n; i++) {
-        c = substr(str, i, 1)
-        if (esc) { esc = 0; pc = c; continue }
-        if (qs == "\047") { if (c == "\047") qs = ""; pc = c; continue }
-        if (c == "\\") { esc = 1; continue }
-        if (qs == "A") { if (c == "\047") qs = ""; pc = c; continue }
-        if (qs == "\"") { if (c == "\"") qs = ""; pc = c; continue }
-        if (qs == "`") { if (c == "`") qs = ""; pc = c; continue }
-        # Inside (( )) or $(( )), # is a plain character.
-        if (ap > 0) { if (c == "(") ap++; else if (c == ")") ap--; pc = c }
-        else if (c == "(" && substr(str, i + 1, 1) == "(") { ap = 2; i++; pc = "("; continue }
-        if (ap == 0 && c == "#" && (pc == "" || pc ~ /[[:space:];&|()<>]/)) { cmt = 1; break }
-        if (c == "$" && substr(str, i + 1, 1) == "\047") { qs = "A"; i++; pc = "\047"; continue }
-        if (c == "\047" || c == "\"" || c == "`") qs = c
-        pc = c
-      }
-      if (full) { if (esc) esc = 0; else pc = "" }
-    }
     { full = full $0 "\n" }
-    skip != "" { t = $0; sub(/^\t+/, "", t); if (t == skip) { skip = ""; closed = 1 }; next }
-    END { printf "%s", (late ? full : kept) }
-    {
-      if (closed && $0 ~ /[^[:space:]]/) late = 1
-      kept = kept $0 "\n"
-      # Only a quoted delimiter: with a bare one, bash still runs $(...)
-      # and backticks inside the body.
-      # Not a process substitution such as cat > >(bash), and the delimiter
-      # must end at a space or the line end, so a partly quoted one is checked.
-      if (!closed && !heredoc && qs == "" &&
-          $0 ~ /^[[:space:]]*cat[[:space:]]/ && $0 ~ />/ && $0 !~ /[|;&]/ && $0 !~ /<<</ && $0 !~ /[<>]\(/ &&
-          match($0, /<<-?[[:space:]]*(\047[^\047]+\047|"[^"]+"|\\[A-Za-z0-9_.-]+)/) &&
-          substr($0, RSTART + RLENGTH, 1) ~ /^([[:space:]]|)$/) {
-        start = RSTART; len = RLENGTH
-        scan($0, start - 1, 0)
-        # Not when the << is inside a comment, since then no heredoc starts.
-        if (qs == "" && !cmt) {
-          d = substr($0, start, len); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047\\]/, "", d); skip = d
-          next
-        }
-        if (!cmt) scan(substr($0, start), length($0) - start + 1, 1)
-        else pc = ""
-        heredoc = 1
-        next
+    state == 1 { t = $0; sub(/^\t+/, "", t); if (t == skip) state = 2; next }
+    state == 2 { if ($0 ~ /[^[:space:]]/) late = 1; next }
+    state == 0 && $0 !~ /[^[:space:]]/ { next }
+    state == 0 {
+      first = $0
+      if (match($0, /^[[:space:]]*cat[[:space:]]*>[[:space:]]*[A-Za-z0-9_.\/~+-]+[[:space:]]*<<-?[[:space:]]*(\047[A-Za-z0-9_.-]+\047|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)[[:space:]]*$/)) {
+        d = $0; sub(/^.*<<-?[[:space:]]*/, "", d); sub(/[[:space:]]*$/, "", d); gsub(/["\047\\]/, "", d)
+        skip = d; state = 1; next
       }
-      if ($0 ~ /<</) heredoc = 1
-      scan($0, length($0), 1)
-    }')
+      state = 3
+    }
+    END { printf "%s", ((state == 2 && !late) ? first "\n" : full) }')
   # Two passes: one reads a # that starts a word as a comment, so a quote
   # in a comment opens nothing; one reads # as a plain character, since
   # inside backticks or (( )) it isn't always a comment. Either refuses.
