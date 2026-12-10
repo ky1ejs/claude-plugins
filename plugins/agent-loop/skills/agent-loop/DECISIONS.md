@@ -13,7 +13,7 @@ The item's title is the decision in a few words, such as "Keychain behaviour wit
 ```
 Question: <one decision, phrased so a letter or a word answers it>
 Kind: choose | approve | do | check
-Blocks: <task IDs>, or <a Done when check>, or <a merge>, or nothing: <what it affects instead>
+Blocks: <task IDs>, or <a Done when check>, or nothing: <what it affects instead>
 Background: <why it came up and what is known, with a link to the evidence: a review thread, a CI run, a PR, a doc>
 What to do: <only for do and check: the steps, exact enough to follow without the run>
 Options:
@@ -40,7 +40,7 @@ Answer: <how to answer in this tracker, from the tracker guide>
 - **Options the loop can't carry out still count.** List them, and say what the human would have to provide (a certificate, an account, a paid plan). Never pick one for them.
 - **Recommend honestly.** Give a pick and one reason whenever the loop has a view, even when the human may disagree. Say none only when the answer is the human's own knowledge or judgment.
 - **No secrets.** A decision never holds a secret or asks for one in a reply. "What to do" names where the human puts it (a secret store, an environment), and the loop checks only that it exists.
-- **Blocks is exact.** List every task that can't go on without the answer, and nothing else. When it blocks no task, say what it does block: a **Done when** check, a merge, or nothing but future behaviour.
+- **Blocks is exact.** List every task that can't go on without the answer, and nothing else. A decision about one task's merge blocks that task. When it blocks no task, say what it does block: a **Done when** check, or nothing but future behaviour.
 
 ## When to raise one
 
@@ -57,22 +57,22 @@ Before raising, list the goal's open decisions. If one already asks the same thi
 ## Raising it
 
 1. **Create the item** with the fields above, under the goal item, with the goal's label and `needs-human`, assigned to the decider.
-2. **Link it as blocking** each task in Blocks, with the tracker's blocks relation (the decision blocks the task). Then set each of those tasks to blocked and release it, as reconcile's "Waiting" case does.
+2. **Link it as blocking** each task in Blocks, with the tracker's blocks relation (the decision blocks the task). Then set each of those tasks to blocked and release it, as reconcile's "Waiting" case does. A decision that blocks a **Done when** check is linked as the tracker guide says, and the run isn't done while it is open.
 3. **Say it once.** Note the new decisions in the round comment, and notify the decider as `GOAL.md` says, once for all the decisions raised in that round.
 4. **Carry on** with everything the decision doesn't block.
 
 Every comment the parent posts on a decision starts with `[loop]`, so the human's answer can be told from the loop's notes even when both write as the same account.
 
-In an interactive session the parent can ask the human directly. It still raises the decision, so a later agent can see what was asked and answered, and records the answer as below, starting the comment with `[loop] Answered by the human in this session (<date>):` and their words.
+In an interactive session the parent can ask the human directly. It still raises the decision, so a later agent can see what was asked and answered. When the human answers in the session, the parent posts their words on the decision as `[loop] Answered by the human in this session (<date>): "<their words>"`, closes the decision itself, and then records it as below.
 
 ## Reading the answer
 
 A decision is answered when the human has closed it (the tracker's done state). Each round's reconcile reads every closed decision of the goal that lacks the `loop-read` label:
 
-1. **Find the answer:** the newest comment, or the field the tracker guide names, that the loop didn't write.
+1. **Find the answer:** the newest comment, or the field the tracker guide names, that the loop didn't write, or the human's words quoted in an `[loop] Answered by the human in this session` comment, whichever came last.
 2. **Map it to an option.** A letter, an option's words or a plain yes or no to an approve decision is an answer. So is an answer in the human's own words that clearly settles the question. Do anything it adds that the loop may do itself, such as registering a task to come back to later.
 3. **If it doesn't settle the question,** because it is unclear, picks two options, asks something back, or picks a step the loop's rules forbid, don't guess. Reopen the decision, post a `[loop]` comment that asks the one thing still open, and leave its blocks in place.
-4. **If it was closed with no answer,** or closed as cancelled or won't do, reopen it and ask once in a `[loop]` comment. If it is closed again with no answer, leave it closed, keep the tasks it blocks blocked, and say so in the round comment. The run then waits on the human like any other open decision.
+4. **If it was closed with no answer,** or closed as cancelled or won't do, reopen it. The first time, ask in a `[loop]` comment for an answer, or for which option means dropping the work if that is what they meant. After that, reopen it without a new comment and say so in the round comment. A decision closed without an answer is always reopened, so it keeps blocking: the loop never treats a close as a choice.
 
 A reply on a decision the human hasn't closed isn't an answer yet: it may be news or a question. If it reads as an answer, post a `[loop]` comment asking them to close the decision to confirm, and act once they do.
 
@@ -82,16 +82,26 @@ The loop never takes the recommended option because time has passed.
 
 Once an answer settles the decision, in this order:
 
-1. **Act on it.** Change what it changes: edit a task's acceptance criteria, add tasks (through step 3's scan and step 4's graph like any other), or drop tasks the answer makes unnecessary. A dropped task is closed as cancelled, the tracker's won't-do state, with a comment naming the decision; it counts as finished for done. Work the human wants later but outside this goal, such as "come back to signing later", becomes a new item without the goal's label, so it doesn't hold up done. A limit answer resets its count as reconcile in `LOOP.md` says. An answer that needs a locked setting changed, in `GOAL.md` or `.loop/settings.md`, needs the human to change it: raise a do decision with the exact line.
+1. **Act on it.** Change what it changes: edit a task's acceptance criteria, add tasks (through step 3's scan and step 4's graph like any other), or drop tasks the answer makes unnecessary (below). Work the human wants later but outside this goal, such as "come back to signing later", becomes a new item without the goal's label, so it doesn't hold up done. A limit answer resets its count as reconcile in `LOOP.md` says. An answer that needs a locked setting changed, in `GOAL.md` or `.loop/settings.md`, needs the human to change it: raise a do decision with the exact line.
 2. **Record it on the decision:** a `[loop] Recorded:` comment with the option, what it means, and what the loop did, naming every task it added, changed or dropped by ID.
 3. **Record it in the round comment**, on the Decisions line.
 4. **Add the `loop-read` label**, so no later round acts on it again.
 
 A stop between these steps repeats at most the step it stopped in: the label goes last, so the next reconcile reads the decision again, sees its `Recorded:` comment and finishes the steps that remain.
 
+### Dropping a task
+
+When an answer makes a task unnecessary, drop it in this order, so a stop partway leaves nothing a later round would pick up again:
+
+1. **Stop its work.** If it has an owner, stop its author if it may still be running, and release it.
+2. **Close its PR** if it has an open one, with a comment naming the decision. Keep the branch, so the work can be picked up again.
+3. **Remove its worktree**, as "Worktrees" in `LOOP.md` says.
+4. **Check what depended on it.** A dropped task's code never lands, so each task linked as blocked by it either still makes sense without it, needs its acceptance criteria changed, or is dropped too. Settle each under the same decision if the answer covers it; otherwise raise a new decision, linked as blocking that task.
+5. **Close it** as cancelled, the tracker's won't-do state, with a comment naming the decision. It then counts as finished for done.
+
 ## How it unblocks the graph
 
-A closed decision no longer blocks. A task is ready again when every task and decision linked as blocking it is closed, and reconcile's "Blocked" case moves it on: back through the PR cases if it has an open PR, to ready if not. A decision that only blocked a **Done when** check or a merge clears that check or merge once it is recorded.
+A decision answered and recorded no longer blocks, and one closed without an answer is reopened (above), so it never stops blocking without a choice. A task is ready again when every task and decision linked as blocking it is closed, and reconcile's "Blocked" case moves it on: back through the PR cases if it has an open PR, to ready if not. A decision that only blocked a **Done when** check clears that check once it is recorded.
 
 Where a tracker keeps a closed item counted as a blocker, its guide says how to tell an open blocker from a closed one. Reopening a decision (an unclear answer) blocks its tasks again.
 

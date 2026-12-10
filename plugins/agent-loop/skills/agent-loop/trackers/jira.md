@@ -42,7 +42,7 @@ A decision is an issue in the same project:
 - **Blocks:** a Blocks link from the decision to each blocked task (below).
 - **Answer field:** "Reply in a comment, then move this issue to Done."
 
-**Reading the answer.** Answered means a status in the Done category with an ordinary resolution (Done, not Won't Do). The answer is the newest comment that doesn't start with `[loop]`. Won't Do, Duplicate or a Done status with no such comment is closed with no answer: transition it back to To Do and ask once.
+**Reading the answer.** Answered means a status in the Done category with an ordinary resolution (Done, not Won't Do). The answer is the newest comment that doesn't start with `[loop]` (or the human's words in an `[loop] Answered by the human in this session` comment, if that came later). Won't Do, Duplicate or a Done status with no such comment is closed with no answer: transition it back to To Do, as `DECISIONS.md` says.
 
 Jira notifies the assignee of an assignment and of comments, if the project's notification scheme does **(unverified)**.
 

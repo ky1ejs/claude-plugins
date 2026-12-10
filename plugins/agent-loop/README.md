@@ -67,7 +67,7 @@ Codex runs a plugin's hooks only after you trust them, and Cursor may not load t
 **Claude Code.** Run the parent under `/goal`, so it keeps taking turns until the condition holds:
 
 ```
-claude -p --max-turns 200 "/goal Follow the agent-loop skill's LOOP.md in <repo>. The goal: <a sentence, a doc or a tracker item>. Done when the latest STATUS block, pasted from command output, shows every task for this goal merged or cancelled by a decision (follow-ups included), no task open or in flight, every Done when check on the goal item passing, and main's CI green. Also stop when the STATUS block shows the run waiting on the human."
+claude -p --max-turns 200 "/goal Follow the agent-loop skill's LOOP.md in <repo>. The goal: <a sentence, a doc or a tracker item>. Done when the latest STATUS block, pasted from command output, shows every task for this goal merged or cancelled by a decision (follow-ups included), no task or decision open, nothing in flight, every Done when check on the goal item passing, and main's CI green. Also stop when the STATUS block shows the run waiting on the human."
 ```
 
 In an interactive session, `/agent-loop:loop-start <goal>` starts or resumes the run for one sitting.
@@ -163,7 +163,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 4. Done check, keep going
 
-**Rule.** The parent keeps working until the goal is done or waiting on the human. Done means every task (follow-ups included) merged or cancelled by a decision, none open or in flight, every **Done when** check passing and main green. Every round ends with a STATUS block of raw command output.
+**Rule.** The parent keeps working until the goal is done or waiting on the human. Done means every task (follow-ups included) merged or cancelled by a decision, no task or decision open, nothing in flight, every **Done when** check passing and main green. Every round ends with a STATUS block of raw command output.
 
 **Script.** `harness/loop-status.sh` queries the tracker and repo host itself and exits 0 for done or waiting, non-zero otherwise.
 

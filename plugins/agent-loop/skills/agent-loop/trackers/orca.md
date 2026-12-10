@@ -35,14 +35,14 @@ Orca's local MCP server also has `get_current_task` and `update_task_status`, fo
 ## Setup at intake
 
 1. **Workspace.** `list_workspaces`. Display IDs use the workspace's slug, such as `CUT-42`.
-2. **Labels.** `list_labels` and look for: `goal`, `needs-human`, `loop-read`, `follow-up`, `main-fix`, `loop-owned`, `blocked`. The MCP server can't create labels, so put any that are missing in the intake batch for the human to create in Orca. Outside an interactive session, the "Confirm goal setup" decision lists them in What to do, and is created without labels if `needs-human` doesn't exist yet. Nothing is authored until every label exists.
+2. **Labels.** `list_labels` and look for: `goal`, `needs-human`, `loop-read`, `follow-up`, `main-fix`, `loop-owned`, `blocked`. The MCP server can't create labels, so put any that are missing in the intake batch for the human to create in Orca. Outside an interactive session, the "Confirm goal setup" decision lists them in What to do; it is found by its title like every decision (below), so it needs no label. Nothing is authored until every label exists.
 3. **Settings.** Write the label IDs and the decider's user ID into the settings, so no later step has to look them up.
 4. **Automations.** Two workspace settings move tasks on their own: **auto in review on PR open** (off by default) sets a task to `IN_REVIEW` when a non-draft PR linked to it opens, and **auto close on merge** (on by default) sets it to `DONE` when its last open PR merges, and back to `IN_REVIEW` if a PR is reopened. Both match what the loop would write, so leave them as they are. Read them as claims like any other status: the repo host still wins.
 
 ## The goal
 
-- **Project:** one per goal, named for the goal, with the goal statement in its description. Every item of the goal goes in it, so the project replaces the goal's label. If the human wants the goal inside an existing project, use that project and give the goal's items a label named for the goal, which the human creates at intake.
-- **Goal task:** one task in the project with the `goal` label. This is the goal item: its description holds the goal statement, the **Done when** checks and the round log, and it is where the human edits them. Its status is the run's status: `IN_PROGRESS` while the run works, `DONE` once done. Write any other stop reason as the description's first line, such as `run: waiting (2026-12-10 09:40)`, and clear it when the run resumes.
+- **Project:** one per goal, named for the goal. Every item of the goal goes in it, so the project replaces the goal's label. Its description holds the round log (below). If the human wants the goal inside an existing project, use that project and give the goal's items a label named for the goal, which the human creates at intake; the round log then goes on the goal task.
+- **Goal task:** one task in the project with the `goal` label. This is the goal item: its description holds the goal statement and the **Done when** checks, and it is where the human edits them. Its status is the run's status: `IN_PROGRESS` while the run works, `DONE` once done. Write any other stop reason as the description's first line, such as `run: waiting (2026-12-10 09:40)`, and clear it when the run resumes.
 
 ## Task items
 
@@ -71,25 +71,28 @@ loop-state: {"owner": "CUT-42/author-1", ...}
 
 - One line per entry, newest last, each starting with the date and time and the writer's tag: `[loop]` for the parent, the owner ID for an author. Write every entry `LOOP.md` asks for as a task comment here.
 - Never edit or delete an older entry.
-- The round log on the goal task works the same way, under `## Rounds`, one entry per round. Keep each round short (the round comment format in `LOOP.md`, one line per task). If the description passes about 40,000 characters, start a new task in the project titled `Round log <n>`, with the `loop-read` and `goal` labels and status `DONE`, move the older rounds there, and leave one line pointing to it. The goal task keeps the latest rounds.
+- The round log goes in the project's description (`update_project`), under `## Rounds`, one entry per round, in the round comment format from `LOOP.md`. Keeping it off the tasks keeps it out of every STATUS block, since `list_tasks` returns each task's whole description. If the project's description passes about 40,000 characters, move the older rounds into a new project named `<goal> round log <n>` and leave one line pointing to it.
 
 ## Decisions
 
 A decision is a task in the goal's project:
 
 - **Title** starting `Decision:`, such as `Decision: Keychain behaviour with ad hoc signing`.
-- **Labels:** `needs-human`.
+- **Labels:** `needs-human`, once it exists. Decisions are found by their title and project, not the label.
 - **Assignee:** the decider, by their user ID from `list_workspace_members`.
 - **Status:** `TODO` while open. `DONE` means answered.
 - **Description:** the fields from `DECISIONS.md`, then an empty `## Answer` section, then `## Log`. Set the Answer field to: "Write your answer under the Answer heading below, then set this task to Done."
-- **Blocks:** `link_tasks` with the decision as source, each blocked task as target, type `BLOCKS`. For a decision that blocks a **Done when** check or a merge, link it to the goal task.
+- **Blocks:** `link_tasks` with the decision as source, each blocked task as target, type `BLOCKS`. A decision about one task's merge blocks that task. A decision that blocks only a **Done when** check blocks the goal task.
+
+**Write only while it is closed.** The human types their answer into the same description the loop would write, and `update_task` replaces the whole description. So once a decision is raised, the loop writes its description only while it is `DONE` or `CANCELLED`, when the human has finished with it, and reopens it in that same `update_task` call where it needs to. While it is `TODO`, the loop changes only its links and labels, and puts any note about it in the round log. To add a newly blocked task to an open decision, link it and say so in the round log.
 
 **Reading the answer.** The answer is the text under `## Answer`. The loop never writes there: its notes and questions go in the decision's log as `[loop]` lines. Then follow `DECISIONS.md`:
 
 - `DONE` with an answer under `## Answer`: read it, act, record (`[loop] Recorded:` in the log), then add `loop-read` (with every other label kept).
-- `DONE` with nothing under `## Answer`, or `CANCELLED`: set it back to `TODO`, add a `[loop]` line to the log asking for an answer, and ask once.
-- An answer under `## Answer` while still `TODO` isn't an answer yet. Add a `[loop]` line asking them to set it to Done to confirm.
-- To ask a follow-up question on an unclear answer, set it back to `TODO` and write the question in the log. Leave their answer where it is: it is the record of what they said.
+- `DONE` with nothing under `## Answer`, or `CANCELLED`: in one `update_task`, set it back to `TODO` and, the first time, add a `[loop]` line to the log asking for an answer.
+- An answer under `## Answer` while still `TODO` isn't an answer yet. Don't write to it: note in the round log that it reads as answered but isn't Done, and notify as the settings say.
+- To ask a follow-up question on an unclear answer, in one `update_task` write the question in the log and set it back to `TODO`. Leave their answer where it is: it is the record of what they said.
+- An answer the human gave in an interactive session goes in the log as `[loop] Answered by the human in this session (<date>): "<their words>"`, written in the same `update_task` that sets the decision to `DONE`.
 
 Orca notifies an assignee when a task is assigned to them **(unverified)**. If the human hasn't confirmed they get these, notify as the settings say.
 
@@ -128,11 +131,11 @@ An author's log lines carry its owner ID, so the parent's and the human's lines 
 
 ## PRs
 
-Orca's GitHub app links a PR to a task when the task's display ID appears in the PR's title or head branch, case-insensitively, as long as the prefix matches the workspace's slug. So put the display ID in every task branch: `loop/<goal>/cut-42`. `get_task` then lists the PR under `pullRequests` with its number, URL, status, review status, head branch and draft flag. That link is a claim: check the PR on the repo host before you act.
+Orca's GitHub app links a PR to a task when the task's display ID appears in the PR's title or head branch, case-insensitively, as long as the prefix matches the workspace's slug. So put the display ID in every task branch: `loop/<goal>/cut-42`. It links to every display ID it finds there, and auto close on merge then closes each of them, so a PR's title and branch name only its own task. Name any other task, such as a follow-up's origin, in the PR body, which Orca doesn't read for links. `get_task` then lists the PR under `pullRequests` with its number, URL, status, review status, head branch and draft flag. That link is a claim: check the PR on the repo host before you act.
 
 ## The STATUS block
 
-`list_tasks` with the goal's `projectId` and a `limit` above the goal's task count. It returns every task with its status, labels, assignee and description; paste it as returned. Open decisions are the tasks titled `Decision:` with the `needs-human` label and status `TODO`.
+`list_tasks` with the goal's `projectId` and a `limit` above the goal's task count. It returns every task with its status, labels, assignee and description; paste it as returned. The round log lives on the project, so it stays out of this list. Open decisions are the tasks titled `Decision:` with status `TODO`.
 
 ## External tasks
 

@@ -4,8 +4,9 @@
 #
 # Done here means: no open PR on a loop branch, and the main branch's latest
 # commit has no failed or running checks. The tracker's side (every task
-# merged, none in flight) and the goal's "Done when" checks stay with the agent,
-# which adds them to the STATUS block.
+# merged or cancelled by a decision, no decision open, none in flight) and
+# the goal's "Done when" checks stay with the agent, which adds them to the
+# STATUS block.
 #
 # Usage: loop-status.sh [repo-dir]. Exit 0 when done, 1 when not, 2 on error.
 # Needs: gh, signed in; jq.

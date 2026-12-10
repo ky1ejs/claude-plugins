@@ -47,10 +47,10 @@ A decision is an issue:
 - **Labels:** `needs-human` and the goal's slug.
 - **Assignee:** the decider.
 - **Not a sub-issue** of the goal issue: GitHub counts sub-issues toward the goal's progress, and a decision isn't work.
-- **Blocks:** each blocked task is marked blocked by the decision (below). A decision that blocks only a **Done when** check or a merge says so in its Blocks field and blocks the goal issue.
+- **Blocks:** each blocked task is marked blocked by the decision (below). A decision about one task's merge blocks that task. A decision that blocks only a **Done when** check blocks the goal issue.
 - **Answer field:** "Reply in a comment, then close this issue."
 
-**Reading the answer.** Closed as completed is answered. The answer is the newest comment whose body doesn't start with `[loop]`. Closed as not planned, or closed with no such comment, is closed with no answer: reopen it and ask once.
+**Reading the answer.** Closed as completed is answered. The answer is the newest comment whose body doesn't start with `[loop]` (or the human's words in an `[loop] Answered by the human in this session` comment, if that came later). Closed as not planned, or closed with no such comment, is closed with no answer: reopen it, as `DECISIONS.md` says.
 
 Assignment sends a GitHub notification to the assignee, if their notification settings allow it.
 
@@ -107,10 +107,10 @@ Assignees must be users with access to the repo, and a GitHub App can't be assig
 ## The STATUS block
 
 ```
-gh issue list -R <owner>/<repo> --label <goal-slug> --state all --limit 200 --json number,title,state,labels
+gh issue list -R <owner>/<repo> --label <goal-slug> --state all --limit 200 --json number,title,state,stateReason,labels
 ```
 
-Open decisions are the open issues with `needs-human` and the goal's label. `harness/loop-status.sh` adds the PRs and main's CI.
+`stateReason` tells a merged task (`COMPLETED`) from a cancelled one (`NOT_PLANNED`). Open decisions are the open issues with `needs-human` and the goal's label. `harness/loop-status.sh` adds the PRs and main's CI.
 
 ## Sources
 

@@ -47,7 +47,7 @@ A decision is a task in the project's Decisions section:
 - **Blocks:** each blocked task gets the decision as a dependency (below).
 - **Answer field:** "Reply in a comment, then mark this task complete."
 
-**Reading the answer.** Answered means complete. The answer is the newest comment that doesn't start with `[loop]`. Complete with no such comment is closed with no answer: mark it incomplete and ask once.
+**Reading the answer.** Answered means complete. The answer is the newest comment that doesn't start with `[loop]` (or the human's words in an `[loop] Answered by the human in this session` comment, if that came later). Complete with no such comment is closed with no answer: mark it incomplete, as `DECISIONS.md` says.
 
 Asana assignment notifies the assignee in their inbox.
 
@@ -59,7 +59,7 @@ An approve decision can instead be an **approval task** (`resource_subtype: appr
 - **Unlink:** `POST /tasks/<blocked-gid>/removeDependencies` with the same body.
 - **Read:** `GET /tasks/<gid>/dependencies?opt_fields=name,completed`.
 - **Open blocker:** a dependency that isn't complete. A completed blocker stays listed but no longer blocks.
-- A decision that blocks only a **Done when** check or a merge gets no dependency link: its Blocks field names what it blocks, and the parent checks it before done or before that merge.
+- A decision about one task's merge is a dependency of that task, like any other. A decision that blocks only a **Done when** check gets no dependency link: the run isn't done while any decision is open.
 - Each task takes at most 30 dependencies and dependents combined. A task that would pass that is too big: split it.
 
 ## Statuses

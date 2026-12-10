@@ -35,7 +35,7 @@ In this file, **CI** on a PR means its checks other than the `loop-review` statu
 Start the parent under something that keeps it taking turns until the goal is met, such as the agent's goal command or a stop hook. The plugin README shows the start command for each agent it supports. The condition to give it:
 
 ```
-Follow LOOP.md in <repo>. The goal: <a sentence or two, or a link to a doc, note or tracker item>. Done when the latest STATUS block, pasted from command output, shows every task for this goal merged or cancelled by a decision (follow-ups included), no task open or in flight, every Done when check on the goal item passing, and main's CI green. Also stop when the STATUS block shows the run waiting on the human, or after 200 turns.
+Follow LOOP.md in <repo>. The goal: <a sentence or two, or a link to a doc, note or tracker item>. Done when the latest STATUS block, pasted from command output, shows every task for this goal merged or cancelled by a decision (follow-ups included), no task or decision open, nothing in flight, every Done when check on the goal item passing, and main's CI green. Also stop when the STATUS block shows the run waiting on the human, or after 200 turns.
 ```
 
 A goal command's evaluator is often a small model that reads only the transcript and runs no tools, and evaluators like it tend to be generous. So it must judge command output, not your summary of it. End every round with a STATUS block: run the status commands in `GOAL.md` and paste their raw output under the heading `STATUS`, with nothing rewritten:
@@ -118,7 +118,7 @@ Use the tracker's relationship feature to link each task to the tasks it depends
 At the start of each round:
 
 1. **Check main.** Read the latest CI result on main. If it is red, fixing main becomes the top task (see "Watching main") and nothing new starts until it is green, except the `main-fix` task itself.
-2. **Reconcile.** First read the answers on decisions the human has closed that don't carry the `loop-read` label, and act on and record each as `DECISIONS.md` says, ending with the `loop-read` label. When an answer is about a limit, act on it once: skip the reset if the task's `limit_lifted_by` already holds the decision's ID (a stop came before the label). To keep going, reset the count that hit the limit to 0 and set `limit_lifted_by` to the decision's ID in the same write, and say so in a task comment. Otherwise do what it says, such as cancelling the task.
+2. **Reconcile.** First read the answers on decisions the human has closed that don't carry the `loop-read` label, and act on and record each as `DECISIONS.md` says, ending with the `loop-read` label. When an answer is about a limit, act on it once: skip the reset if the task's `limit_lifted_by` already holds the decision's ID (a stop came before the label). To keep going, reset the count that hit the limit to 0 and set `limit_lifted_by` to the decision's ID in the same write, and say so in a task comment. Otherwise do what it says, such as dropping the task (`DECISIONS.md`).
 
    Then list the goal's tasks that have an `owner` in their loop state, or that the tracker shows as in progress, in review or blocked. Their status, stage and comments are the last word of authors that may be gone, so treat them as claims. Leave alone any task with a subagent at work on it: an author or reviewer you started in this session that hasn't reported back. Read it, but write nothing to it until it reports. For every other task, read its loop state and comments, then its PR and CI on the repo host. Where the two disagree, the repo host wins: fix the tracker and say so in a task comment. Resolve any unresolved thread where a reviewer started after the author's dispute has replied that it withdraws the finding (step 8). Count any review the task hasn't counted yet, as "Limits" below says (its `review_id` differs from `counted_review`), before you check the cases, so a review posted before a stop counts toward the limit. Then take the task through the first of these cases that fits:
    - **Waiting:** an open task or open decision is linked as blocking it. Set it to blocked if it isn't, then release it if it has an owner, in that order, so it holds no slot and a stop between the two writes leaves it blocked. Once nothing blocks it, the blocked case below sets it to ready, and step 3 takes it when a slot is free.
@@ -242,7 +242,7 @@ New work resumes once main is green again.
 
 ## When to ask the human
 
-Merging task PRs that meet the merge rules in step 9, commenting on and resolving threads on those PRs, and creating and updating this goal's items in the tracker are part of the loop and need no question. An author updates only its own task and creates only follow-ups linked to it. The goal item, decisions and other tasks are yours. Everything else outward-facing waits for the human. Stop and ask before any step that:
+Merging task PRs that meet the merge rules in step 9, commenting on and resolving threads on those PRs, closing the PR of a task a decision dropped, and creating and updating this goal's items in the tracker are part of the loop and need no question. An author updates only its own task and creates only follow-ups linked to it. The goal item, decisions and other tasks are yours. Everything else outward-facing waits for the human. Stop and ask before any step that:
 
 - can't be undone: deleting data, force-pushing to main or any branch that isn't the task's own PR branch, migrations on real data
 - spends money or creates paid resources
@@ -257,7 +257,7 @@ To ask, raise a decision as `DECISIONS.md` says: one decision, its options and w
 
 Stop and set the goal item's status when:
 
-- **done:** every task is merged or cancelled by a decision (follow-ups included), every **Done when** check passes, main is green, and the STATUS block shows all of it
+- **done:** every task is merged or cancelled by a decision (follow-ups included), no decision is open, every **Done when** check passes, main is green, and the STATUS block shows all of it
 - **waiting:** nothing is ready and in-flight work is waiting on the human
 - **failing:** every task left has reached a limit ("Limits" under Tracker conventions). One task at a limit doesn't stop the run: block it, ask the human, and carry on with the rest
 - **blocked:** something outside your reach is missing. This includes main staying red after the human answered a decision about it (a `main-fix` PR held by main, or "Watching main" item 5) with nothing the loop can do: no other PR can merge until main is green, so stop rather than spin. The same goes when every task left is held by the gate after the human answered, only for reasons no author or reviewer can fix ("Held by the gate for another reason")

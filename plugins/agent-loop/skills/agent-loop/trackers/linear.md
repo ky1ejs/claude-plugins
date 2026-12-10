@@ -42,7 +42,7 @@ A decision is an issue in the same team:
 - **Blocks:** a `blocks` relation to each blocked task (below).
 - **Answer field:** "Reply in a comment, then move this issue to Done."
 
-**Reading the answer.** Answered means a state of type `completed`. The answer is the newest comment that doesn't start with `[loop]`. A state of type `canceled`, or `completed` with no such comment, is closed with no answer: move it back to the ready state and ask once.
+**Reading the answer.** Answered means a state of type `completed`. The answer is the newest comment that doesn't start with `[loop]` (or the human's words in an `[loop] Answered by the human in this session` comment, if that came later). A state of type `canceled`, or `completed` with no such comment, is closed with no answer: move it back to the ready state, as `DECISIONS.md` says.
 
 Linear notifies the assignee of a new assignment and of comments on their issue.
 
