@@ -502,6 +502,9 @@ hook 2 "a quote after \$\$ hides no approval" "$(bash_in "echo \$\$'\\'; gh pr r
 # dash, sh on Debian and Ubuntu, reads $'...' as $ and a plain quote.
 hook 2 "a push hidden from dash by \$'...'" "$(bash_in "sh -c \"echo \\\$'a\\\\' ; git push origin main #'\"" "$REPO" author)"
 hook 2 "an approval hidden from dash by \$'...'" "$(bash_in "dash -c \"echo \\\$'x\\\\' ; gh pr review 9 --approve #'\"" "$REPO" cold-reviewer)"
+hook 2 "a push hidden from dash by \$\"\"'" "$(bash_in "sh -c \"echo \$\"\"'a\\\\' ; git push origin main #'\"" "$REPO" author)"
+hook 2 "an approval hidden from dash by \$\"\"'" "$(bash_in "dash -c \"echo \$\"\"'x\\\\' ; gh pr review 9 --approve #'\"" "$REPO" cold-reviewer)"
+hook 2 "a push hidden from dash by an unquoted \\\$\\'" "$(bash_in "sh -c echo\\ \\\$\\'a\\\\\\'\\ \\;\\ git\\ push\\ origin\\ main\\ #\\'" "$REPO" author)"
 hook 2 "reviewer writes to an escaped \$'...' path" "$(bash_in "echo x > \$'/tmp/\\x2e\\x2e$REPO/notes.md'" "$REPO" cold-reviewer)"
 hook 2 "reviewer writes to a relative escaped \$'...' path" "$(bash_in "echo x > \$'n\\x6ftes.md'" "$REPO" cold-reviewer)"
 # dash would write \$/tmp/cr/notes.md under the current folder, so refused.

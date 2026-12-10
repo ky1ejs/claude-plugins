@@ -1219,9 +1219,11 @@ if [ -n "$CMD" ]; then
   SEG_DIR=$CWD
   SPLIT_COMMENTS=0 check_command "$DENY_TEXT" 0
   # $'...' reads one way in bash and another in dash (sh on Debian and
-  # Ubuntu), so a command that holds one is also checked the dash way.
+  # Ubuntu), so a command that could hold one, even spelled as $""' or
+  # \$\' for a nested sh -c, is also checked the dash way, nested
+  # commands included.
   case "$DENY_TEXT" in
-    *"\$'"*)
+    *'$'*"'"*)
       SEG_DIR=$CWD
       SPLIT_ANSI=0 SPLIT_COMMENTS=1 check_command "$DENY_TEXT" 0
       SEG_DIR=$CWD
