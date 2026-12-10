@@ -56,7 +56,7 @@ Before raising, list the goal's open decisions. If one already asks the same thi
 
 ## Raising it
 
-1. **Create the item** with the fields above, under the goal item, with the goal's label and `needs-human`, assigned to the decider.
+1. **Create the item** with the fields above, where the tracker guide puts decisions, assigned to the decider. With no guide, a decision is an item with the goal's label and `needs-human`, not a child of the goal item (it isn't goal work), and its Answer field reads "Reply in a comment, then close this item."
 2. **Link it as blocking** each task in Blocks, with the tracker's blocks relation (the decision blocks the task). Then set each of those tasks to blocked and release it, as reconcile's "Waiting" case does. A decision that blocks a **Done when** check is linked as the tracker guide says, and the run isn't done while it is open.
 3. **Say it once.** Note the new decisions in the round comment, and notify the decider as `GOAL.md` says, once for all the decisions raised in that round.
 4. **Carry on** with everything the decision doesn't block.
@@ -82,29 +82,31 @@ The loop never takes the recommended option because time has passed.
 
 Once an answer settles the decision, in this order:
 
+0. **Say what you'll do.** Post a `[loop] Applying:` comment listing each change: the tasks to add (by title), change or drop (by ID). If the decision already has one from a stop partway, do only what it lists that isn't done yet: look up each task to add by its title among the goal's items before creating it.
 1. **Act on it.** Change what it changes: edit a task's acceptance criteria, add tasks (through step 3's scan and step 4's graph like any other), or drop tasks the answer makes unnecessary (below). Work the human wants later but outside this goal, such as "come back to signing later", becomes a new item without the goal's label, so it doesn't hold up done. A limit answer resets its count as reconcile in `LOOP.md` says. An answer that needs a locked setting changed, in `GOAL.md` or `.loop/settings.md`, needs the human to change it: raise a do decision with the exact line.
 2. **Record it on the decision:** a `[loop] Recorded:` comment with the option, what it means, and what the loop did, naming every task it added, changed or dropped by ID.
 3. **Record it in the round comment**, on the Decisions line.
 4. **Add the `loop-read` label**, so no later round acts on it again.
 
-A stop between these steps repeats at most the step it stopped in: the label goes last, so the next reconcile reads the decision again, sees its `Recorded:` comment and finishes the steps that remain.
+A stop between these steps repeats at most the step it stopped in: the label goes last, so the next reconcile reads the decision again, sees its `Applying:` or `Recorded:` comment and finishes the steps that remain.
 
 ### Dropping a task
 
 When an answer makes a task unnecessary, drop it in this order, so a stop partway leaves nothing a later round would pick up again:
 
 1. **Stop its work.** If it has an owner, stop its author if it may still be running, and release it.
-2. **Close its PR** if it has an open one, with a comment naming the decision. Keep the branch, so the work can be picked up again.
-3. **Remove its worktree**, as "Worktrees" in `LOOP.md` says.
-4. **Check what depended on it.** A dropped task's code never lands, so each task linked as blocked by it either still makes sense without it, needs its acceptance criteria changed, or is dropped too. Settle each under the same decision if the answer covers it; otherwise raise a new decision, linked as blocking that task.
-5. **Close it** as cancelled, the tracker's won't-do state, with a comment naming the decision. It then counts as finished for done.
+2. **Settle its other decisions.** Unlink the dropped task from every other open decision that blocks it. A decision that blocked nothing else is no longer needed: post `[loop] No longer needed: <task> was dropped by <decision>.`, add `loop-read`, and close it as cancelled, in that order, so the reader never takes the close for an unanswered one.
+3. **Close its PR** if it has an open one, with a comment naming the decision. Keep the branch, so the work can be picked up again.
+4. **Remove its worktree**, as "Worktrees" in `LOOP.md` says.
+5. **Check what depended on it.** A dropped task's code never lands, so each task linked as blocked by it either still makes sense without it, needs its acceptance criteria changed, or is dropped too. Settle each under the same decision if the answer covers it; otherwise raise a new decision, linked as blocking that task.
+6. **Close it** as cancelled, the tracker's won't-do state, with a comment naming the decision. It then counts as finished for done.
 
 ## How it unblocks the graph
 
-A decision answered and recorded no longer blocks, and one closed without an answer is reopened (above), so it never stops blocking without a choice. A task is ready again when every task and decision linked as blocking it is closed, and reconcile's "Blocked" case moves it on: back through the PR cases if it has an open PR, to ready if not. A decision that only blocked a **Done when** check clears that check once it is recorded.
+A decision blocks until it carries `loop-read`, whatever its status: a decision the human closed blocks until its answer has been read and recorded, and one closed without an answer is reopened (above), so it never stops blocking without a choice. A task is ready again when every task linked as blocking it is closed and every decision linked as blocking it has `loop-read`, and reconcile's "Blocked" case moves it on: back through the PR cases if it has an open PR, to ready if not. A decision that only blocked a **Done when** check clears that check once it is recorded.
 
 Where a tracker keeps a closed item counted as a blocker, its guide says how to tell an open blocker from a closed one. Reopening a decision (an unclear answer) blocks its tasks again.
 
 ## In the STATUS block
 
-List every open decision with its ID, title, kind, what it blocks and how long it has been open. A run whose only remaining work is blocked by open decisions stops with status waiting (`LOOP.md`, "When to stop").
+The tracker's listing in the STATUS block shows the open decisions, raw. The round comment's Decisions line lists each open one with its ID, kind, what it blocks and the date it was raised, since the raw listing may not show those. A run whose only remaining work is blocked by open decisions stops with status waiting (`LOOP.md`, "When to stop").

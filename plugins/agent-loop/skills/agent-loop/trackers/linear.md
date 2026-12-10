@@ -52,7 +52,7 @@ Linear's agent apps can also ask a person a question inside an agent session, as
 
 - **Link:** `issueRelationCreate(input: {issueId: <blocker>, relatedIssueId: <blocked>, type: blocks})`. The issue in `issueId` is the one that blocks. Getting this backwards blocks the wrong task, so read the blocked issue back after linking.
 - **Read** a task's blockers from its `inverseRelations` of type `blocks`: each relation's `issue` is a blocker.
-- **Open blocker:** a blocker whose state type isn't `completed` or `canceled`. Linear itself stops counting closed blockers.
+- **Open blocker:** a blocker whose state type isn't `completed` or `canceled`. Linear itself stops counting closed blockers. A decision is the exception: it blocks until it carries `loop-read`, whatever its status (`DECISIONS.md`).
 - **Unlink:** `issueRelationDelete` with the relation's ID.
 
 ## Statuses

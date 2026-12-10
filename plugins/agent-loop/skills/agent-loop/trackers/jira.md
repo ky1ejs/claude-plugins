@@ -55,7 +55,7 @@ The Blocks link's direction is the trap here: an issue link has an inward and an
 
 Write down in the settings which way round the first link that read back correctly was created, and create every later link the same way.
 
-- **Open blocker:** a linked "is blocked by" issue whose status category isn't Done. Jira doesn't clear a link when its blocker closes, so check the category every time.
+- **Open blocker:** a linked "is blocked by" issue whose status category isn't Done. Jira doesn't clear a link when its blocker closes, so check the category every time. A decision is the exception: it blocks until it carries `loop-read`, whatever its status (`DECISIONS.md`).
 
 ## Statuses
 

@@ -58,7 +58,7 @@ An approve decision can instead be an **approval task** (`resource_subtype: appr
 - **Link** (task blocked by blocker): `POST /tasks/<blocked-gid>/addDependencies` with `{"data": {"dependencies": ["<blocker-gid>"]}}`.
 - **Unlink:** `POST /tasks/<blocked-gid>/removeDependencies` with the same body.
 - **Read:** `GET /tasks/<gid>/dependencies?opt_fields=name,completed`.
-- **Open blocker:** a dependency that isn't complete. A completed blocker stays listed but no longer blocks.
+- **Open blocker:** a dependency that isn't complete. A completed blocker stays listed but no longer blocks. A decision is the exception: it blocks until it carries `loop-read`, whatever its status (`DECISIONS.md`).
 - A decision about one task's merge is a dependency of that task, like any other. A decision that blocks only a **Done when** check gets no dependency link: the run isn't done while any decision is open.
 - Each task takes at most 30 dependencies and dependents combined. A task that would pass that is too big: split it.
 
