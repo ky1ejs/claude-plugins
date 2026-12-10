@@ -282,9 +282,10 @@ SEP=$(printf '\036')
 # command substitutions split commands, and > is its own word.
 split_words() {
   printf '%s' "$1" | awk -v sep="$SEP" -v comments="${SPLIT_COMMENTS:-0}" -v ansi="${SPLIT_ANSI:-1}" '
-    # A word with an escape inside $'"'"'...'"'"' keeps a leading $, since the
-    # hook does not decode the escape: a path then reads as unknown.
-    function flush() { if (inword) { gsub(/\n/, " ", w); if (esc) w = "$" w; print w; w = ""; inword = 0; qw = 0; esc = 0 } }
+    # A word with an escape inside $'"'"'...'"'"' keeps a leading $'"'"', since the
+    # hook does not decode the escape: a path then reads as unknown, and a
+    # script for sh -c or eval is refused.
+    function flush() { if (inword) { gsub(/\n/, " ", w); if (esc) w = "$'"'"'" w; print w; w = ""; inword = 0; qw = 0; esc = 0 } }
     function brk() { flush(); print sep }
     { text = text (NR > 1 ? "\n" : "") $0 }
     END {
@@ -433,6 +434,62 @@ check_push() {
 }
 
 # check_worktree_remove <dir> <words after "remove">...
+# check_reviewer_git <subcommand> <args...>: the cold reviewer runs only git
+# commands that read, fetch remote-tracking refs, or add a worktree in a temp
+# folder, so it can't move a branch, the checkout or the repo's settings.
+check_reviewer_git() {
+  local sub=${1:-} a bad="" pos=0 list=0
+  [ $# -gt 0 ] && shift
+  case "$sub" in
+    status|log|show|diff|rev-parse|ls-files|ls-tree|ls-remote|cat-file|blame|grep|merge-base|describe|shortlog|rev-list|for-each-ref|show-ref|name-rev|range-diff|diff-tree|diff-index|diff-files|whatchanged|check-ignore|check-attr|count-objects|var|version|help|'')
+      return 0 ;;
+    fetch)
+      for a in "$@"; do
+        case "$a" in *:*|--update-head-ok|-u|--prune*|-p|--refmap*|--recurse-submodules*) bad=$a ;; esac
+      done ;;
+    config)
+      case "${1:-}" in
+        --get|--get-all|--get-regexp|--get-urlmatch|--list|-l|--show-origin|--show-scope|get|list) ;;
+        *) bad=${1:-config} ;;
+      esac ;;
+    branch|tag)
+      for a in "$@"; do
+        case "$a" in
+          -l|--list|-a|--all|-r|--remotes|-v|-vv|--verbose|--show-current|--contains|--no-contains|--merged|--no-merged|--points-at|--sort=*|--format=*|--column*|--no-column|--color*|--no-color|-i|--ignore-case|--abbrev=*|-n*) list=1 ;;
+          -*) bad=$a ;;
+          *) pos=1 ;;
+        esac
+      done
+      [ "$pos" = 1 ] && [ "$list" = 0 ] && bad=${bad:-"$sub name"} ;;
+    remote)
+      case "${1:-}" in ''|-v|--verbose|get-url|show) ;; *) bad=$1 ;; esac ;;
+    worktree)
+      case "${1:-}" in
+        list) ;;
+        add)
+          shift
+          local path="" skip=0
+          for a in "$@"; do
+            if [ "$skip" = 1 ]; then skip=0; continue; fi
+            case "$a" in
+              -b|-B|--orphan) bad=$a ;;
+              --reason) skip=1 ;;
+              -*) ;;
+              *) path=$a; break ;;
+            esac
+          done
+          local wp
+          wp=$(al_join "$path" "$SEG_DIR")
+          if [ -z "$bad" ] && { [ -z "$path" ] || [ "$wp" = UNKNOWN ] || ! reviewer_may_write "$wp/x"; }; then
+            bad="worktree add outside a temp folder"
+          fi ;;
+        *) bad="worktree ${1:-}" ;;
+      esac ;;
+    *) bad=$sub ;;
+  esac
+  [ -z "$bad" ] || al_add_reason "The cold reviewer only comments: git $sub ($bad) can change the repo. It reads with git and adds a worktree in a temp folder (git worktree add --detach <temp dir> <sha>) to check out another commit."
+}
+
 check_worktree_remove() {
   local dir=$1 tok path=""
   shift
@@ -1110,6 +1167,9 @@ TARGETS_EOF
             i=$((i + 1))
             if [ "$i" -le "$n" ]; then
               sub=${!i}
+              case "$sub" in "\$'"*)
+                al_add_reason "The script for $cmd -c has an escape in a \$'...' string, which the hook can't read the way the shell will. Write it out plainly." ;;
+              esac
               check_command "$sub" $((depth + 1))
             fi
             break
@@ -1120,6 +1180,11 @@ TARGETS_EOF
       ;;
     eval)
       shift
+      for w in "$@"; do
+        case "$w" in "\$'"*)
+          al_add_reason "eval is given an escape in a \$'...' string, which the hook can't read the way the shell will. Write the command out plainly." ;;
+        esac
+      done
       check_command "$*" $((depth + 1))
       ;;
     git)
@@ -1133,6 +1198,7 @@ TARGETS_EOF
           *) break ;;
         esac
       done
+      [ "$IS_REVIEWER" = 1 ] && check_reviewer_git "$@"
       case "${1:-}" in
         push)
           if [ "$IS_REVIEWER" = 1 ]; then al_add_reason "The cold reviewer only comments: no git push."; fi

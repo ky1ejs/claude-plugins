@@ -291,6 +291,17 @@ hook 2 "reviewer approves via REST" "$(bash_in 'gh api repos/o/r/pulls/3/reviews
 hook 2 "reviewer writes a file via the shell" "$(bash_in 'echo x > src/a.ts' "$REPO" cold-reviewer)"
 hook 0 "reviewer writes to /tmp" "$(bash_in 'git diff main > /tmp/diff.txt' "$REPO" cold-reviewer)"
 hook 2 "reviewer commits" "$(bash_in 'git commit -am x' "$REPO" cold-reviewer)"
+# The reviewer's git is read-only, apart from fetch and a temp worktree.
+for c in "git pull" "git checkout ." "git checkout -f main" "git switch -C main" "git branch -D loop/x" "git branch newname" \
+  "git update-ref refs/heads/main HEAD" "git config core.hooksPath /tmp/x" "git remote set-url origin x" "git add -A" \
+  "git fetch origin main:main" "git worktree add $REPO/wt HEAD" "git worktree add -b x /tmp/cr-wt2" "git worktree remove /tmp/wt" "git tag v1" "git co main" "git -C /tmp/x checkout main"; do
+  hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
+done
+for c in "git status" "git log --oneline -5" "git diff main...HEAD" "git show HEAD:README.md" "git fetch origin" "git branch -a" "git branch --list 'loop/*'" \
+  "git branch --show-current" "git config --get remote.origin.url" "git remote -v" "git worktree list" "git worktree add --detach /tmp/cr-wt HEAD" "git rev-parse HEAD" "git ls-files"; do
+  hook 0 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
+done
+hook 0 "author still runs git pull" "$(bash_in "git pull" "$REPO" author)"
 hook 0 "reviewer posts its verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" cold-reviewer)"
 hook 2 "author posts a verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" author)"
 hook 2 "author posts a verdict through the API" "$(bash_in 'gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body="<!-- loop-review: {} -->"' "$REPO" author)"
@@ -505,6 +516,11 @@ hook 2 "an approval hidden from dash by \$'...'" "$(bash_in "dash -c \"echo \\\$
 hook 2 "a push hidden from dash by \$\"\"'" "$(bash_in "sh -c \"echo \$\"\"'a\\\\' ; git push origin main #'\"" "$REPO" author)"
 hook 2 "an approval hidden from dash by \$\"\"'" "$(bash_in "dash -c \"echo \$\"\"'x\\\\' ; gh pr review 9 --approve #'\"" "$REPO" cold-reviewer)"
 hook 2 "a push hidden from dash by an unquoted \\\$\\'" "$(bash_in "sh -c echo\\ \\\$\\'a\\\\\\'\\ \\;\\ git\\ push\\ origin\\ main\\ #\\'" "$REPO" author)"
+# bash decodes escapes in a $'...' script for sh -c or eval; the hook doesn't.
+hook 2 "a push in an escaped \$'...' sh -c script" "$(bash_in "sh -c \$'echo \$\\'a\\\\\\' \\\\\" ; git push origin main #\\''" "$REPO" author)"
+hook 2 "a push after an escaped newline in sh -c" "$(bash_in "sh -c \$'echo hi\\ngit push origin main'" "$REPO" author)"
+hook 2 "an approval after an escaped newline in eval" "$(bash_in "eval \$'echo hi\\ngh pr review 9 --approve'" "$REPO" cold-reviewer)"
+hook 0 "a plain \$'...' sh -c script still runs" "$(bash_in "sh -c \$'echo hi'" "$REPO" author)"
 hook 2 "reviewer writes to an escaped \$'...' path" "$(bash_in "echo x > \$'/tmp/\\x2e\\x2e$REPO/notes.md'" "$REPO" cold-reviewer)"
 hook 2 "reviewer writes to a relative escaped \$'...' path" "$(bash_in "echo x > \$'n\\x6ftes.md'" "$REPO" cold-reviewer)"
 # dash would write \$/tmp/cr/notes.md under the current folder, so refused.
