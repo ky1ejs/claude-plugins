@@ -381,6 +381,13 @@ hook 2 "reviewer approves inside a for loop" "$(bash_in "for p in 3; do gh pr re
 hook 2 "a push after !" "$(bash_in "! git push origin main" "$REPO" author)"
 hook 2 "a push behind coproc" "$(bash_in "coproc git push origin main" "$REPO" author)"
 hook 2 "a push behind builtin command" "$(bash_in "builtin command git push origin main" "$REPO" author)"
+hook 2 "author posts a review to a percent-escaped path" "$(bash_in "gh api -X POST repos/o/r/pulls/9/%72eviews -f event=COMMENT" "$REPO" author)"
+hook 0 "a percent sign in a read is fine" "$(bash_in "gh api 'search/issues?q=a%20b'" "$REPO" author)"
+NICE=$(printf -- '-n 1 %.0s' $(seq 1 100))
+start=$(date +%s)
+hook 2 "a push behind 100 wrapper options is refused quickly" "$(bash_in "nice $NICE git push origin main" "$REPO" author)"
+if [ $(( $(date +%s) - start )) -le 20 ]; then ok; else bad "100 wrapper options took over 20 s" ""; fi
+hook 0 "a test behind timeout -k is still allowed" "$(bash_in "timeout -k 5 600 npm test" "$REPO" author)"
 hook 2 "a push in a while condition" "$(bash_in "while git push origin main; do break; done" "$REPO" author)"
 # Wrappers' long options with separate values, and env's split string.
 hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"

@@ -456,6 +456,10 @@ ${val#event=@}" ;;
       "") { [ "$fields" = 1 ] || [ "$input" = 1 ]; } && writes=1 ;;
     esac
     if [ "$writes" = 1 ]; then
+      # GitHub decodes %XX in a path, so pulls/9/%72eviews is reviews.
+      case "$endpoint" in
+        *%*) al_add_reason "An API write to a percent-escaped path, which the hook can't read. Write the path plainly." ;;
+      esac
       # Match on the path after repos/<owner>/<repo>/, since a case pattern's *
       # also matches /: a media file named hooks-panel.png is not a webhook.
       local rest="" in_repo=0
@@ -676,7 +680,7 @@ check_segment() {
   # for timeout, chrt and taskset the word after their own value. A tail that
   # starts with another wrapper covers the rest. A word with a space in it,
   # or env's -S value, is a command line of its own.
-  local k after_opt pos wrap
+  local k after_opt pos wrap tails
   while [ $# -gt 0 ]; do
     case "$1" in
       # Keywords that start a command in a loop or an if: if, then, do...
@@ -692,6 +696,31 @@ check_segment() {
       wrap=$(basename "$1")
       case "$wrap" in timeout|chrt|taskset|flock) pos=1 ;; *) pos=0 ;; esac
       shift
+      # Each tail below is checked whole, so count them first, cheaply, and
+      # refuse a command with so many wrapper options that checking would
+      # outlast the hook's time limit.
+      after_opt=0 tails=0 k=$pos
+      for w in "$@"; do
+        case "$w" in
+          -S?*|-[!-]*S?*) [ "$wrap" = env ] && after_opt=0 || after_opt=1 ;;
+          --split-string=*|*" "*|*"	"*|--|-*=*) after_opt=0 ;;
+          -*) after_opt=1 ;;
+          *)
+            tails=$((tails + 1))
+            case "${w##*/}" in
+              sudo|command|builtin|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas|flock|watch) break ;;
+            esac
+            if [ "$after_opt" = 0 ]; then
+              [ "$k" = 1 ] || break
+              k=0
+            fi
+            after_opt=0 ;;
+        esac
+      done
+      if [ "$tails" -gt 8 ]; then
+        al_add_reason "A command behind more than 8 wrapper option values, which the hook can't check in time. Drop the extra options."
+        return 0
+      fi
       after_opt=0
       while [ $# -gt 0 ]; do
         case "$1" in
