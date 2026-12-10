@@ -83,7 +83,7 @@ The summary is the body of your one review, not a separate PR comment: a loop re
 <!-- loop-review: {"verdict": "changes needed", "blocking": 2, "nonblocking": 1} -->
 ```
 
-`verdict` is `changes needed` or `ok to merge`. The counts are the findings still open after this review, earlier ones included. An agent loop merges only on this line. If it is missing or won't parse, the review counts as no verdict and is run again. The verdict covers the commit you reviewed: if the PR's changes are different by the time it merges, the merge gate needs a new review. Include the line on every review, in a loop or not: it is an HTML comment, so readers don't see it.
+`verdict` is `changes needed` or `ok to merge`. The counts are the findings still open after this review, earlier ones included. A delta check (below) adds `"scope": "delta"`; a full review leaves `scope` out. An agent loop merges only on this line. If it is missing or won't parse, the review counts as no verdict and is run again. The verdict covers the commit you reviewed: if the PR's changes are different by the time it merges, the merge gate needs a new review. Include the line on every review, in a loop or not: it is an HTML comment, so readers don't see it.
 
 ## Re-review
 
@@ -96,6 +96,16 @@ On a re-review you'll be told which earlier findings were blocking, handed to a 
 - **Disputed:** judge the author's evidence. If it shows the finding was wrong, withdraw it on its thread. If not, say why it still stands. It then counts as open in your `loop-review` line.
 
 Then review the new commits the same way as above.
+
+## Delta check
+
+You may be started for a delta check instead of a full review. It is for the round after a review that found nothing blocking, where the author fixed or answered its non-blocking findings with a small change. It confirms those fixes without reading the whole PR again.
+
+1. **Fetch the PR** as in step 1, and read the earlier review: its findings, the replies on each thread, and the commit it was on.
+2. **Check the delta check fits.** Stop and report "needs a full review", posting nothing, if any of these holds: the earlier review had a blocking finding; the PR's own changes since that review add or delete a file or change more than 40 lines; or they change behaviour no finding asked for. When the branch was rebased in between, compare the PR's changes against the base branch at each commit, not the two commits directly, so main's changes don't count.
+3. **Check each fix** does what its finding asked, and each dispute: withdraw a finding the author's evidence disproves, on its thread. Read the changed lines for a bug, a broken test or a security problem, and run the tests that cover the changed files.
+4. **Raise only blocking findings**, inline as usual. Anything else you notice goes in the summary as a suggestion. It opens no thread, so it starts no further round.
+5. **Post one review** as in steps 7 and 8, its summary short: what you checked, the commands and exit codes, and the `loop-review` line with `"scope": "delta"`. Its counts are the findings still open, so a check that confirms every fix posts `ok to merge` with 0 and 0.
 
 ## Rules
 
