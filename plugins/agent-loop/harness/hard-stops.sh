@@ -354,8 +354,10 @@ check_gh() {
     [ "$IS_REVIEWER" = 1 ] && al_add_reason "The cold reviewer only comments (gh pr merge)."
     return 0
   fi
-  if [ "${1:-}" = repo ] && [ "${2:-}" = edit ]; then
-    al_add_reason "A change to the repo's own settings. The loop doesn't change those."
+  if [ "${1:-}" = repo ]; then
+    case "${2:-}" in edit|rename|archive|unarchive|delete)
+      al_add_reason "A change to the repo's own settings (gh repo ${2}). The loop doesn't change those." ;;
+    esac
   fi
   case "${1:-}:${2:-}" in
     secret:set|secret:delete|secret:remove|variable:set|variable:delete|workflow:disable|workflow:enable)
@@ -437,6 +439,12 @@ ${val#*=@}"
           case "$pr" in *"{"*) pr="${pr%%@*}@-" ;; esac
           MERGE_PRS="$MERGE_PRS ${pr:-UNKNOWN@-}" ;;
       esac
+      # Organisation rulesets apply to the repo too.
+      case "$endpoint" in orgs/*/rulesets*)
+        case "$(printf '%s' "$endpoint" | sed -E 's#^orgs/[^/]+/##')" in rulesets*)
+          al_add_reason "A change to branch protection or rulesets. The loop doesn't change those." ;;
+        esac ;;
+      esac
       if [ "$in_repo" = 1 ]; then
         case "$rest" in
           git/refs*|merges|merges\?*|merge-upstream*|branches/*/rename*)
@@ -456,6 +464,9 @@ ${val#*=@}"
           # secrets, variables, workflows switched on or off, and webhooks.
           actions/permissions*|environments*|actions/secrets*|actions/variables*|actions/workflows/*/disable|actions/workflows/*/enable|hooks*)
             [ "$writes" = 1 ] && al_add_reason "A change to the repo's CI settings ($endpoint). The loop doesn't change those." ;;
+          # Who can reach the repo, and where it lives.
+          collaborators*|keys*|transfer|invitations*)
+            al_add_reason "A change to who can reach the repo, or where it lives ($endpoint). The loop doesn't change those." ;;
           # The repo's own settings, such as its default branch.
           "") { [ "$method" = PATCH ] || [ "$method" = DELETE ] || [ -z "$method" ]; } &&
             al_add_reason "A change to the repo's own settings. The loop doesn't change those." ;;
@@ -469,7 +480,7 @@ ${val#*=@}"
         if printf '%s' "$all" | grep -Eq 'createCommitOnBranch|deleteRef|updateRefs?[^a-zA-Z]|createRef|mergeBranch'; then
           al_add_reason "A branch change through the GraphQL API, which the push rules can't check. Use git push."
         fi
-        if printf '%s' "$all" | grep -Eq '(create|update|delete)BranchProtectionRule|(create|update|delete)RepositoryRuleset|updateRepository[^a-zA-Z]'; then
+        if printf '%s' "$all" | grep -Eq '(create|update|delete)BranchProtectionRule|(create|update|delete)RepositoryRuleset|updateRepository[^a-zA-Z]|(archive|unarchive)Repository|transferRepository|deleteRepository'; then
           al_add_reason "A change to branch protection, rulesets or the repo's own settings through the GraphQL API. The loop doesn't change those."
         fi
         if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
@@ -479,6 +490,16 @@ ${val#*=@}"
           al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads."
         fi
       fi
+    fi
+    # Only the cold reviewer posts a verdict, and only a PR review carries one
+    # the merge gate reads: a review through REST, or any GraphQL call.
+    if [ -n "$AGENT_TYPE" ] && [ "$IS_REVIEWER" = 0 ]; then
+      case "$all" in *loop-review:*)
+        case "$endpoint" in
+          graphql|repos/*/pulls/*/reviews|repos/*/pulls/*/reviews/*)
+            al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+        esac ;;
+      esac
     fi
     if [ "$IS_REVIEWER" = 1 ] && [ -n "$files" ]; then
       local f
@@ -604,7 +625,7 @@ check_segment() {
   # merge gate reads, so a tracker write that quotes the marker passes.
   if [ -n "$AGENT_TYPE" ] && [ "$IS_REVIEWER" = 0 ]; then
     case " $* " in *loop-review:*)
-      case " $* " in *" pr review "*|*/reviews*|*" graphql "*)
+      case " $* " in *" pr review "*)
         al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
       esac ;;
     esac

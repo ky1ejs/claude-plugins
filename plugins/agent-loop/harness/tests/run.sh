@@ -162,6 +162,10 @@ hook 2 "reviewer commits" "$(bash_in 'git commit -am x' "$REPO" cold-reviewer)"
 hook 0 "reviewer posts its verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" cold-reviewer)"
 hook 2 "author posts a verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" author)"
 hook 2 "author posts a verdict through the API" "$(bash_in 'gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body="<!-- loop-review: {} -->"' "$REPO" author)"
+hook 2 "author posts a verdict through GraphQL by path" "$(bash_in 'gh api /graphql -f query="mutation{addPullRequestReview(input:{body:\"<!-- loop-review: {} -->\"}){clientMutationId}}"' "$REPO" author)"
+hook 2 "author posts a verdict through GraphQL by URL" "$(bash_in 'gh api https://api.github.com/graphql -f query="mutation{addPullRequestReview(input:{body:\"<!-- loop-review: {} -->\"}){clientMutationId}}"' "$REPO" author)"
+hook 0 "author replies on a thread naming /reviews and the marker" "$(bash_in 'gh api repos/o/r/pulls/3/comments -F in_reply_to=9 -f body="The reviewer posts to /reviews with <!-- loop-review: {} -->"' "$REPO" author)"
+hook 0 "author edits its PR body naming /reviews and the marker" "$(bash_in 'gh pr edit 3 --body "Reviews go to /reviews and end with <!-- loop-review: {} -->"' "$REPO" author)"
 hook 0 "author edits its tracker issue that quotes the verdict marker" "$(bash_in 'gh issue edit 5 --body "The reviewer ends with <!-- loop-review: {} -->"' "$REPO" author)"
 for f in abc-12/hooks-panel.png abc-12/rulesets.png abc-12/environments.gif abc-12/git/refs.png abc-12/pulls/3/merge.png; do
   hook 0 "author uploads media named $f" "$(bash_in "gh api -X PUT repos/o/r/contents/$f -f message=x -F content=@/tmp/a.b64 -f branch=loop-media" "$REPO" author)"
@@ -207,6 +211,14 @@ hook 2 "reviewer's relative --input after cd" "$(bash_in 'cd /tmp && gh api -X P
 hook 2 "API branch protection removal" "$(bash_in 'gh api -X DELETE repos/o/r/branches/main/protection' "$REPO" author)"
 hook 2 "API ruleset change" "$(bash_in 'gh api -X PUT repos/o/r/rulesets/5 --input rules.json' "$REPO" author)"
 hook 2 "API default branch change" "$(bash_in 'gh api -X PATCH repos/o/r -f default_branch=loop/x' "$REPO" author)"
+for e in "-X POST orgs/o/rulesets --input r.json" "-X PUT orgs/o/rulesets/5 --input r.json" "-X DELETE orgs/o/rulesets/5" "-X PUT repos/o/r/collaborators/bob" "-X POST repos/o/r/keys -f key=x" "-X POST repos/o/r/transfer -f new_owner=x"; do
+  hook 2 "API admin write: $e" "$(bash_in "gh api $e" "$REPO" author)"
+done
+for c in "rename other" "archive --yes" "delete o/r --yes"; do
+  hook 2 "gh repo $c" "$(bash_in "gh repo $c" "$REPO" author)"
+done
+hook 2 "GraphQL archiveRepository" "$(bash_in 'gh api graphql -f query="mutation{archiveRepository(input:{repositoryId:\"x\"}){clientMutationId}}"' "$REPO" author)"
+hook 0 "gh repo view" "$(bash_in 'gh repo view o/r' "$REPO" author)"
 hook 2 "gh repo edit" "$(bash_in 'gh repo edit --default-branch loop/x' "$REPO" author)"
 hook 0 "API read of the repo" "$(bash_in 'gh api repos/o/r --jq .default_branch' "$REPO" author)"
 hook 2 "GraphQL branch protection removal" "$(bash_in 'gh api graphql -f query="mutation { deleteBranchProtectionRule(input: {branchProtectionRuleId: \"x\"}) { clientMutationId } }"' "$REPO" author)"
