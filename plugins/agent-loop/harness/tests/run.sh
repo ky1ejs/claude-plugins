@@ -162,6 +162,13 @@ hook 2 "reviewer commits" "$(bash_in 'git commit -am x' "$REPO" cold-reviewer)"
 hook 0 "reviewer posts its verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" cold-reviewer)"
 hook 2 "author posts a verdict" "$(bash_in 'gh pr comment 3 -b "<!-- loop-review: {} -->"' "$REPO" author)"
 hook 0 "author edits" "$(file_in Edit "$REPO/src/a.ts" author)"
+for c in "gh secret set TOKEN -b x" "gh variable delete X" "gh workflow disable ci.yml" "gh api -X PUT repos/o/r/actions/permissions -F enabled=false" \
+  "gh api -X PUT repos/o/r/environments/prod -f wait_timer=0" "gh api -X PUT repos/o/r/actions/workflows/ci.yml/disable"; do
+  hook 2 "author changes CI settings: $c" "$(bash_in "$c" "$REPO" author)"
+done
+for c in "gh secret list" "gh workflow list" "gh api repos/o/r/actions/permissions" "gh api repos/o/r/environments"; do
+  hook 0 "author reads CI settings: $c" "$(bash_in "$c" "$REPO" author)"
+done
 hook 2 "API workflow write to the media branch" "$(bash_in 'gh api -X PUT repos/o/r/contents/.github/workflows/x.yml -f message=x -f content=eA== -f branch=loop-media' "$REPO" author)"
 mcp_in() { jq -cn --arg d "$REPO" --arg t "$1" --arg b "$2" '{hook_event_name:"PreToolUse", tool_name:$t, cwd:$d, tool_input:{body:$b, description:$b}, agent_type:"author"}'; }
 hook 0 "author updates its tracker task that quotes the verdict marker" "$(mcp_in mcp__orca__update_task 'Task notes: the reviewer ends with <!-- loop-review: {} -->')"

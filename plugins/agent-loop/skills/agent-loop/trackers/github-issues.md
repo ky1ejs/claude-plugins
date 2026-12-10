@@ -33,7 +33,7 @@ An issue labelled `goal` and the goal's slug, titled `Goal: <the goal>`. Its des
 ## Task items
 
 - An issue labelled with the goal's slug and its size, then added as a sub-issue of the goal issue: `gh api repos/<owner>/<repo>/issues/<goal-number>/sub_issues -F sub_issue_id=<task-id>`.
-- **Follow-ups:** also labelled `follow-up`, added as a sub-issue of the goal issue (not of their origin task), and linked as blocked by the origin task. Their description names the origin task and the review thread.
+- **Follow-ups:** also labelled `follow-up` and linked as blocked by the origin task. Their description names the origin task and the review thread. The goal issue is the parent's alone, so an author that creates a follow-up doesn't add it there: the parent adds it as a sub-issue of the goal issue (not of its origin task) when it checks the author's work or at its next reconcile.
 
 ## Comments
 

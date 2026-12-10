@@ -357,6 +357,10 @@ check_gh() {
   if [ "${1:-}" = repo ] && [ "${2:-}" = edit ]; then
     al_add_reason "A change to the repo's own settings. The loop doesn't change those."
   fi
+  case "${1:-}:${2:-}" in
+    secret:set|secret:delete|secret:remove|variable:set|variable:delete|workflow:disable|workflow:enable)
+      al_add_reason "A change to the repo's secrets, variables or workflows (gh $1 $2). The loop doesn't change those." ;;
+  esac
   if [ "${1:-}" = api ]; then
     # Branch writes through the API skip the push rules above, so hold them to
     # the same lines: no ref changes at all, and file writes only to a named
@@ -444,8 +448,12 @@ ${val#*=@}"
             al_add_reason "A file write through the API to ${branch:-the default branch}. Only merges reach $MAIN_BRANCH; name the media branch with -f branch=<name>."
           fi ;;
       esac
-      # The repo's own settings, such as its default branch: repos/<owner>/<repo>.
+      # The repo's own settings, such as its default branch: repos/<owner>/<repo>,
+      # and the settings around its CI: Actions permissions, environments,
+      # secrets, variables, workflows switched on or off, and webhooks.
       case "$endpoint" in
+        repos/*/*/actions/permissions*|repos/*/*/environments*|repos/*/*/actions/secrets*|repos/*/*/actions/variables*|repos/*/*/actions/workflows/*/disable|repos/*/*/actions/workflows/*/enable|repos/*/*/hooks*)
+          [ "$writes" = 1 ] && al_add_reason "A change to the repo's CI settings ($endpoint). The loop doesn't change those." ;;
         repos/*/*/*) ;;
         repos/*/*) [ "$method" = PATCH ] || [ "$method" = DELETE ] || [ -z "$method" ] &&
           al_add_reason "A change to the repo's own settings. The loop doesn't change those." ;;
