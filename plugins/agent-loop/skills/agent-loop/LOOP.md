@@ -150,6 +150,7 @@ Pick the model from the task's size: the fast tier for small tasks, the strong t
 - the repo's agent guidance
 - its task item, its owner ID, and its part of the tracker as "Tracker conventions" sets out, with the tracker guide (`trackers/<tool>.md`) for how those writes look in the tool `GOAL.md` names
 - the PR media setting, for captures of visible changes (item 3 below)
+- the report form under "Keeping your context small", for every report back
 - the rules: stay in scope, add or update tests that prove the criteria, run the full test suite before opening the PR, never touch main or another task's branch, start no subagents of its own, take no step from "When to ask", and write in the tracker only to its own task and the follow-ups it creates. Force-pushing its own branch after a rebase is fine.
 
 The author owns the task from here until you merge it:
@@ -158,7 +159,7 @@ The author owns the task from here until you merge it:
 2. **Keep it current.** Post a task comment at each step worth knowing: a failed approach and why, a scope question, a rebase. Read the task's `owner` again before every push and every tracker write, and stop at once if it isn't its own ID: a newer author has the task. This is what stops an older author that the parent couldn't stop itself, such as after a restart.
 3. **Open the PR** with the task linked and a description of what changed and how it was tested. When the change is something a person sees, such as a screen, page, UI state, generated image or output a person reads, show it in the description so whoever oversees the run can judge it without checking out the branch: a screenshot for a state, a short video or GIF for a flow or animation, before and after where something changed. Capture it with what the platform offers, such as a simulator or emulator recording, a headless browser, or a terminal recording. Put the files where the PR media setting says, so they show in the PR; you put that setting in the author's brief. By default that is the `loop-media` branch, which is never merged and which you create at intake if it doesn't exist. Authors share it, so they never check it out: each file goes up through the repo host's API as its own commit, under a folder named for the task (on GitHub, `gh api -X PUT repos/<owner>/<repo>/contents/<path> -F content=@<file.b64> -f message=<message> -f branch=loop-media`, with the file base64-encoded on one line first (`base64 -w0` on Linux; macOS `base64` doesn't wrap), and `[skip ci]` in the message so the upload runs no CI; send the fields this way, not with `--input`, so the branch is visible to the hook; to replace a file, add `-f sha=<its current sha>` from a read of that path on the branch; on a conflict, read it again and retry). Then show them in the description by their full URL on the repo host, because a relative path doesn't render in a PR: on GitHub, an image or GIF as `![what it shows](https://github.com/<owner>/<repo>/blob/loop-media/<path>?raw=true)`. A video on a branch doesn't play inline in a PR, so link it under a still or a GIF of the same flow. Never commit them to the task's branch. When nothing changes that a person sees, say so in one line. If a capture can't be made, say why. On the task, link the PR, set `pr`, set the status and stage to in review, and post a comment with the test commands and their exit codes.
 4. **When stuck**, on something it can't do or a step from "When to ask", set the status to blocked with a comment saying what it needs, and report back. You release the task, then turn what it needs into a decision (`DECISIONS.md`) linked as blocking the task. If you stop between the two, step 5's reconcile finishes the job, because it lists blocked tasks. Once the decision is answered, step 5's "Blocked" case moves the task on: back through the reconcile cases if it has an open PR, or to ready, where step 5 assigns it afresh.
-5. **Report back** to you: PR number, commands run with exit codes, anything it couldn't do.
+5. **Report back** to you in the report form under "Keeping your context small": 10 lines or fewer. The detail goes in the PR and the task, where you can read it if you need it.
 
 Then check its work. Read the task back and compare it with the repo host: the linked PR exists and is the author's, and the status and stage match what the PR shows. Correct anything that doesn't, in a comment that says you corrected it and why. An author's word in the tracker is a claim, the same as its report.
 
@@ -168,7 +169,7 @@ If the author's harness gives it no tracker tool, write its part for it: in prog
 
 ### 7. Fresh agent does cold adversarial review
 
-Start a new subagent on the strong tier that has never seen the task's work, using the `cold-reviewer` agent where your agent has it. Tell it to use the `cold-review` skill and follow its `REVIEW.md`, that an agent loop started it, and give it the task's acceptance criteria, the PR, and the repo's agent guidance. Never give it the author's brief, report or reasoning: the point is a reader who only has what the PR shows.
+Start a new subagent on the strong tier that has never seen the task's work, using the `cold-reviewer` agent where your agent has it. Tell it to use the `cold-review` skill and follow its `REVIEW.md`, that an agent loop started it, and to report back in 10 lines or fewer, and give it the task's acceptance criteria, the PR, and the repo's agent guidance. Never give it the author's brief, report or reasoning: the point is a reader who only has what the PR shows.
 
 It runs the tests itself and posts one review on the PR with inline comments. The review's body is the summary, and it ends with the machine-readable `loop-review` line that `REVIEW.md` defines. Read the verdict and counts from that line in the PR's reviews on the repo host, not from the reviewer's report and not from plain PR comments. The verdict covers the commit the review was on. If the line is missing or won't parse, treat the review as no verdict, not as zero findings, and run the review again.
 
@@ -277,6 +278,22 @@ A run can end at any moment: compaction, a crash, a timeout, a self-stop. So:
 - keep no plan, decision or result only in your context
 - on startup, reconcile every in-flight task against the tracker and repo host, and check its worktree still exists, before acting
 - never redo a merged task, and never retry an approach a task's comments already record as failed
+
+## Keeping your context small
+
+Your context is the run's largest cost: every turn rereads it. The tracker and the repo host hold the state, so you need only enough in context to pick the next step.
+
+- **Subagent reports are short.** Every brief asks for a report of 10 lines or fewer, in this form, and nothing else:
+  ```
+  task: <task ID>   pr: <number or none>   head: <commit>
+  result: <PR opened | comments actioned | blocked | stopped>
+  tests: <command> exit <code>   (one line per command)
+  blocked on: <what it needs, or none>
+  ```
+  A reviewer's report is the review ID, the verdict and the counts. If you need more, read the PR or the task. Don't ask a subagent to explain its work.
+- **Read results, not raw data.** Use the harness scripts' one-line output (`merge-gate.sh`, `review-verdict.sh`, `loop-status.sh`) over the repo host's raw JSON, and pass `--jq` or a field list to every API call. Don't read a task's diff or changed files unless a check you run needs them: judging the code is the reviewer's job, and the merge gate checks the rest.
+- **Long conversations go elsewhere.** A thread with the human that needs several rounds, such as credentials, a design choice or a taste call, goes into a decision (`DECISIONS.md`), or a subagent of its own that reports the outcome. Don't hold it open in your context.
+- **Start fresh when you can.** Start each goal in a new session, never in the one that ran the last goal. Where your harness can start a fresh session of you mid-run, such as a new session or a cleared context, do it when your context passes about 200k tokens, between rounds: post the handoff comment from "When to stop", then start fresh with the same start prompt. A fresh parent rebuilds its picture from reconcile (step 5). Where your harness can't, carry on: compaction is safe, because nothing lives only in your context.
 
 ## Tracker conventions
 
