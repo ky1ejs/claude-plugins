@@ -353,16 +353,32 @@ hook 2 "API ref delete with {owner}/{repo}" "$(bash_in 'gh api -X DELETE repos/{
 hook 2 "API protection delete with {owner}/{repo}" "$(bash_in 'gh api -X DELETE repos/{owner}/{repo}/branches/main/protection' "$REPO" author)"
 hook 2 "reviewer approves with {owner}/{repo}" "$(bash_in 'gh api -X POST repos/{owner}/{repo}/pulls/3/reviews -f event=APPROVE' "$REPO" cold-reviewer)"
 hook 2 "a { } group still splits commands" "$(bash_in '{ git push --force origin main; }' "$REPO" author)"
-hook 0 "reviewer posts a COMMENT review from a heredoc" "$(bash_in "gh api -X POST repos/o/r/pulls/3/reviews --input - <<'JSON'
+hook 2 "reviewer posts a review from a heredoc on stdin" "$(bash_in "gh api -X POST repos/o/r/pulls/3/reviews --input - <<'JSON'
 {\"event\": \"COMMENT\", \"body\": \"x\"}
 JSON" "$REPO" cold-reviewer)"
 printf '%s' '{"event": "APPROVE", "body": "x"}' > "$REPO/approve.json"
 hook 2 "reviewer approves from a < redirect" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input - < approve.json' "$REPO" cold-reviewer)"
 hook 2 "reviewer approves from a pipe" "$(bash_in 'cat approve.json | gh api -X POST repos/o/r/pulls/3/reviews --input -' "$REPO" cold-reviewer)"
 rm -f "$REPO/approve.json"
-hook 0 "reviewer's heredoc review that quotes a deny pattern" "$(bash_in "gh api -X POST repos/o/r/pulls/3/reviews --input - <<'JSON'
+hook 0 "reviewer writes a review that quotes a deny pattern" "$(bash_in "cat > /tmp/review.json <<'JSON'
 {\"event\": \"COMMENT\", \"body\": \"This skips npm run deploy checks.\"}
 JSON" "$REPO" cold-reviewer)"
+hook 0 "a heredoc delimiter with a dash" "$(bash_in "cat > /tmp/note.md <<'END-NOTE'
+npm run deploy is in the notes
+END-NOTE" "$REPO" author)"
+hook 2 "a command after a heredoc still meets the deny patterns" "$(bash_in "cat > /tmp/note.md <<'END-NOTE'
+notes
+END-NOTE
+npm run deploy" "$REPO" author)"
+hook 2 "a heredoc piped to bash still meets the deny patterns" "$(bash_in "cat <<'SH' | bash
+npm run deploy
+SH" "$REPO" author)"
+hook 2 "a here-string doesn't hide the rest" "$(bash_in "cat > /tmp/x <<< word; npm run deploy" "$REPO" author)"
+hook 2 "reviewer writes and posts its review in one command" "$(bash_in "cat > /tmp/rv-new-$$.json <<'JSON'
+{\"event\": \"COMMENT\"}
+JSON
+gh api -X POST repos/o/r/pulls/3/reviews --input /tmp/rv-new-$$.json" "$REPO" cold-reviewer)"
+hook 2 "GraphQL ref delete at an Enterprise URL" "$(bash_in 'gh api https://ghe.example.com/api/graphql -f query="mutation { deleteRef(input: {refId: \"x\"}) { clientMutationId } }"' "$REPO" author)"
 hook 2 "a heredoc fed to bash still meets the deny patterns" "$(bash_in "bash <<'SH'
 npm run deploy
 SH" "$REPO" author)"

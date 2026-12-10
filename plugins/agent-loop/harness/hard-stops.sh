@@ -411,7 +411,7 @@ ${val#*=@}"
     done
     # Full URLs (github.com or an Enterprise host's /api/v3), a query and a
     # trailing slash all name the same endpoint.
-    endpoint=$(printf '%s' "$endpoint" | sed -E 's#^https?://[^/]+/##; s#^api/v3/##; s#^/+##; s#[?#].*$##; s#/+$##')
+    endpoint=$(printf '%s' "$endpoint" | sed -E 's#^https?://[^/]+/##; s#^api/v3/##; s#^/+##; s#[?#].*$##; s#/+$##; s#^api/graphql$#graphql#')
     branch=${branch#refs/heads/}
     method=$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')
     case "$method" in
@@ -471,13 +471,9 @@ ${val#*=@}"
       while IFS= read -r f; do
         [ -n "$f" ] || continue
         if [ "$f" = - ]; then
-          # Standard input. Only a heredoc in this same command can be read;
-          # a pipe or a < redirect brings in text the hook can't see.
-          case "$CMD" in
-            *"<<"*) ;;
-            *) al_add_reason "The review comes from standard input that isn't a heredoc, so the hook can't read its event. Post it from a heredoc or a file's absolute path."; continue ;;
-          esac
-          events="$events $(printf '%s' "$CMD" | grep -oE '"event"[[:space:]]*:[[:space:]]*"[A-Za-z_]+"' | sed -E 's/.*"([A-Za-z_]+)"$/\1/' | tr '\n' ' ')"
+          # Standard input can come from a pipe, a redirect or a heredoc, and
+          # the hook can't tell which one gh reads.
+          al_add_reason "The review comes from standard input, which the hook can't read. Write the JSON to a file in one command, then post it with --input <absolute path> in the next."
           continue
         fi
         case "$f" in
@@ -491,7 +487,7 @@ ${val#*=@}"
           # A review's JSON names its event; a file that isn't JSON has none.
           events="$events $(jq -r '.event? // empty' "$f" 2>/dev/null | head -n 1)"
         else
-          al_add_reason "The review's file $f can't be read from $CWD, so the hook can't check it. Give its absolute path."
+          al_add_reason "The review's file $f doesn't exist yet or can't be read, so the hook can't check it. Write the file in one command, then post it with --input <absolute path> in the next."
         fi
       done <<EOF2
 $files
@@ -686,16 +682,17 @@ if [ -n "$CMD" ]; then
   check_command "$CMD" 0
 
   # Deny patterns from GOAL.md run on the whole command text, except the
-  # body of a heredoc fed to gh or cat, which is data such as a review or a
-  # PR description, not a command. A heredoc fed to anything else, such as
-  # bash, is checked. A pattern that won't parse blocks, so a typo can't
+  # body of a heredoc that cat writes to a file (cat > f <<'X', no pipe on
+  # the line), which is data such as a review, not a command. Any other
+  # heredoc, here-string or a delimiter the hook can't read is checked. A pattern that won't parse blocks, so a typo can't
   # switch a stop off.
   DENY_TEXT=$(printf '%s\n' "$CMD" | awk '
     skip != "" { t = $0; sub(/^\t+/, "", t); if (t == skip) skip = ""; next }
     {
       print
-      if (match($0, /<<-?[[:space:]]*["\047]?[A-Za-z_][A-Za-z0-9_]*/) && $0 ~ /^[[:space:]]*(gh|cat)[[:space:]]/) {
-        d = substr($0, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*["\047]?/, "", d); skip = d
+      if ($0 ~ /^[[:space:]]*cat[[:space:]]/ && $0 ~ />/ && $0 !~ /[|;&]/ && $0 !~ /<<</ &&
+          match($0, /<<-?[[:space:]]*(\047[^\047]+\047|"[^"]+"|[A-Za-z0-9_.-]+)/)) {
+        d = substr($0, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047]/, "", d); skip = d
       }
     }')
   while IFS= read -r pat; do
