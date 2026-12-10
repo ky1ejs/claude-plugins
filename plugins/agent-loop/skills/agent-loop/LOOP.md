@@ -2,7 +2,7 @@
 
 Instructions for a long-running parent agent that takes a goal, breaks it into tasks, and works them through to merged pull requests with subagents, a few at a time.
 
-Progress lives in the team's work management tool (the tracker: Orca, Linear, Jira, Asana or similar), not in files and not in your context. A fresh agent given the start prompt, at any point, must pick up where the last one stopped by reading the tracker and the repo host.
+Progress lives in the team's work management tool (the tracker: Orca, Linear, Jira, Asana or similar), not in files and not in your context. Each task is assigned to the author subagent working it, and that author keeps the task's status and progress current. You assign tasks, check what authors write against the repo host, merge, and close tasks. A fresh agent given the start prompt, at any point, must pick up where the last one stopped by reading the tracker and the repo host.
 
 ## Where state lives
 
@@ -15,7 +15,7 @@ Progress lives in the team's work management tool (the tracker: Orca, Linear, Ji
 | `<run-dir>/GOAL.md` | This run's settings: the repo settings plus anything this goal overrides, and the goal item's ID. You write it at intake. The human never has to. The harness scripts read it. |
 | `<git-common-dir>/loop/active` | The run folder's path, on its first line. While it exists, the plugin's hooks enforce the hard stops and the merge gate in this repo. You write it at intake. Only the human removes it. |
 | Tracker: the goal item | One parent item for the goal (an epic, project or initiative, whatever the tool has). It holds the goal statement and its **Done when** checks, and is where the human edits them. Its status is the run's status. Its comments are the round log and the decisions. |
-| Tracker: task items | One per task, under the goal item: acceptance criteria, size, dependency links, status, and the task's loop state (tier, branch, worktree, PR, review cycle, tries). |
+| Tracker: task items | One per task, under the goal item: acceptance criteria, size, dependency links, assignee, status, progress comments, and the task's loop state (owner, tier, branch, worktree, PR, stage, review cycle, tries). While an author works a task, the task is assigned to it and it writes the status, stage and progress. "Tracker conventions" says who writes which part. |
 | Tracker: question items | One per question for the human, assigned to them, linked as blocking the tasks that need the answer. |
 | The repo host | Branches, PRs, review threads, CI results. |
 | `<run-dir>/work/` | Scratch only: subagent briefs and long raw output. It can be lost at any time. Nothing needed to resume lives here. |
@@ -36,7 +36,7 @@ Follow LOOP.md in <repo>. The goal: <a sentence or two, or a link to a doc, note
 
 A goal command's evaluator is often a small model that reads only the transcript and runs no tools, and evaluators like it tend to be generous. So it must judge command output, not your summary of it. End every round with a STATUS block: run the status commands in `GOAL.md` and paste their raw output under the heading `STATUS`, with nothing rewritten:
 
-- the goal's tasks from the tracker, with their status
+- the goal's tasks from the tracker, with their status and assignee
 - open and merged PRs for the goal's branches, with check state
 - main's latest CI result and commit (`harness/loop-status.sh` in this plugin prints these and the PRs from the repo host)
 - each **Done when** check's command (from the goal item) and its exit code, once every task is merged
@@ -111,9 +111,9 @@ Use the tracker's relationship feature to link each task to the tasks it depends
 At the start of each round:
 
 1. **Check main.** Read the latest CI result on main. If it is red, fixing main becomes the top task (see "Watching main") and nothing new starts until it is green.
-2. **Reconcile.** List the goal's tasks the tracker shows as in progress or in review. For each, read its loop state, its PR and CI, and continue from the stage they show. Read answers on question items the human has closed, and record each as a decision in that round's comment.
+2. **Reconcile.** List the goal's tasks that have an `owner` in their loop state, or that the tracker shows as in progress or in review. Their status, stage and comments are the last word of authors that may be gone, so treat them as claims. For each, read its loop state and comments, then its PR and CI on the repo host. Where the two disagree, the repo host wins: fix the tracker and say so in a task comment. If the owning author is one you started in this session and it hasn't reported back, leave the task to it. If the author set it to blocked and you haven't yet raised a question for it, do that now (step 6). Otherwise the author is gone (after a restart, every author is), so assign the task to a fresh author as in step 4 below, at its current tier, and brief it to carry on from the stage the repo host shows. Read answers on question items the human has closed, and record each as a decision in that round's comment.
 3. **Fill free slots** with ready tasks, up to the parallel limit in `GOAL.md` (default 3). Take ready follow-up tasks first, then tasks that unblock the most others.
-4. **Record them** in the tracker before you start any subagent: set each task's status to in progress and write its loop state.
+4. **Assign them** in the tracker before you start any subagent. For each task, assign it to the agent's tracker user named in `GOAL.md`. If the tracker has no user for the agent, leave the assignee as it is and add the `loop-owned` label. Then write your part of its loop state: tier, branch, worktree, tries, and `owner`, a new ID for this author such as `abc-12/author-2`. Read the task back, and start an author only on a task whose assignment and owner read back as you wrote them. The status stays as it is: the author moves it to in progress when it takes the task up.
 
 Each task gets its own worktree and branch, created from current main as "Worktrees" below describes.
 
@@ -125,11 +125,22 @@ Pick the model from the task's size: the fast tier for small tasks, the strong t
 - its worktree and branch, and the build and test commands
 - to commit and push its branch after each working step, so a removed worktree loses little
 - the repo's agent guidance
-- the rules: stay in scope, add or update tests that prove the criteria, run the full test suite before opening the PR, never touch main or another task's branch, start no subagents of its own, take no step from "When to ask". Force-pushing its own branch after a rebase is fine.
+- its task item, its owner ID, and its part of the tracker as "Tracker conventions" sets out
+- the rules: stay in scope, add or update tests that prove the criteria, run the full test suite before opening the PR, never touch main or another task's branch, start no subagents of its own, take no step from "When to ask", and write in the tracker only to its own task and the follow-ups it creates. Force-pushing its own branch after a rebase is fine.
 
-It opens the PR with the task linked, a description of what changed and how it was tested, and reports back: PR number, commands run with exit codes, anything it couldn't do. Link the PR on the task, update its loop state, and post the report's short form as a task comment.
+The author owns the task from here until you merge it:
 
-**Escalation.** A fast-tier task moves to the strong tier when CI fails twice on its PR, or when blocking findings are still open after its first review cycle. Start a fresh strong-tier author with the original brief, the PR and every review so far. Record the change in the task's loop state and as a task comment. A strong-tier task that hits the same signals follows the failure and review-cycle limits instead. If the harness lets a fast-tier author consult a stronger model on hard steps, such as an advisor tool, the brief may allow it.
+1. **Take it up.** Read the task. If its `owner` isn't the author's own ID, another author holds it: stop and report back. Otherwise post a comment that work has started. On a task with no PR yet, also set the status to in progress and the stage to authoring. On a task that already has one, carry on from the stage it shows.
+2. **Keep it current.** Post a task comment at each step worth knowing: a failed approach and why, a scope question, a rebase. Read the task again before every write, and stop if the owner has changed.
+3. **Open the PR** with the task linked and a description of what changed and how it was tested. On the task, link the PR, set `pr`, set the status and stage to in review, and post a comment with the test commands and their exit codes.
+4. **When stuck**, on something it can't do or a step from "When to ask", set the status to blocked with a comment saying what it needs, and report back. You turn that into a question item linked as blocking the task, and clear the task's `owner`. Once the question is answered, the task is ready again and step 5 assigns it afresh.
+5. **Report back** to you: PR number, commands run with exit codes, anything it couldn't do.
+
+Then check its work. Read the task back and compare it with the repo host: the linked PR exists and is the author's, and the status and stage match what the PR shows. Correct anything that doesn't, in a comment that says you corrected it and why. An author's word in the tracker is a claim, the same as its report.
+
+If the author's harness gives it no tracker tool, write its part for it: in progress when you start it, the rest from its report as soon as it reports. Everything else in this file holds.
+
+**Escalation.** A fast-tier task moves to the strong tier when CI fails twice on its PR, or when blocking findings are still open after its first review cycle. Start a fresh strong-tier author with the original brief, the PR and every review so far. Before you start it, write the new tier, the round and a new owner ID to the task's loop state, and post the change as a task comment. A strong-tier task that hits the same signals follows the failure and review-cycle limits instead. If the harness lets a fast-tier author consult a stronger model on hard steps, such as an advisor tool, the brief may allow it.
 
 ### 7. Fresh agent does cold adversarial review
 
@@ -139,7 +150,7 @@ It runs the tests itself and posts one review on the PR with inline comments. Th
 
 ### 8. Author actions every comment
 
-No review comment is dropped. Each one is either fixed in this PR or handed to a follow-up task. Send the author subagent back to the PR (the same one if it is still running, otherwise a fresh one on its current tier with the original brief plus the review). For every comment it does one of these:
+No review comment is dropped. Each one is either fixed in this PR or handed to a follow-up task. Send the author subagent back to the PR (the same one if it is still running, otherwise a fresh one on its current tier with the original brief plus the review, under a new owner ID you write first). It reads the verdict and counts from the `loop-review` line, posts them as a task comment, and sets the stage to actioning review. For every comment it does one of these:
 
 - **Fix it** in this PR. Reply on the thread with what changed and the commit, then resolve the thread.
 - **Hand it to a follow-up task.** This is for non-blocking findings only, when the fix is out of the task's scope or too large for this PR. Create the task in the tracker with the finding, its evidence and the file and lines. Link it to this task, tag it with the goal and mark it as a follow-up. Reply on the thread with the task's ID, then resolve the thread.
@@ -147,9 +158,11 @@ No review comment is dropped. Each one is either fixed in this PR or handed to a
 
 Blocking findings are always fixed in this PR. They are never handed to a follow-up task.
 
+When every comment is handled, the author posts what it fixed, handed on and disputed as a task comment, sets the stage back to in review, and reports back.
+
 Follow-up tasks go through step 3 and into the graph like any other task, and step 5 takes them first. The goal isn't done until they are merged too.
 
-Start a new cold reviewer (step 7) on the updated PR whenever the author changed the PR's code after the review, and when any finding was disputed. Only a rebase that leaves the PR's changes the same keeps the old verdict. Tell it only which earlier findings were blocking, handed on or disputed, so it can check each one, as well as reviewing the new changes. After the review cycle limit in `GOAL.md` (default 3) with blocking findings still open, stop work on the task and ask the human.
+Start a new cold reviewer (step 7) on the updated PR whenever the author changed the PR's code after the review, and when any finding was disputed. Only a rebase that leaves the PR's changes the same keeps the old verdict. Tell it only which earlier findings were blocking, handed on or disputed, so it can check each one, as well as reviewing the new changes. Add one to the task's `review_cycle` each time you start a reviewer on it. After the review cycle limit in `GOAL.md` (default 3) with blocking findings still open, stop work on the task: set it to blocked with a comment naming the limit, clear its `owner`, and ask the human.
 
 ### 9. Merge and move on
 
@@ -160,8 +173,11 @@ Merge only when all of these hold, each checked by you just before the merge. `h
 - every review comment has a reply with either a fix commit or a follow-up task ID, and every thread is resolved
 - each follow-up task named in those replies exists in the tracker, linked to this task
 - the task's acceptance criteria checks pass
+- the PR you are merging is the one the task links
 
-Merge with the method in `GOAL.md`. Then check main's CI on the merge commit, mark the task done in the tracker with the merge commit in a comment, remove the worktree, and fill the slot with the next ready task.
+The author's status and stage don't count toward any of these. If the task says in review but the gate fails, the gate wins. If the gate passes but the task lags, merge, then correct the task with a comment.
+
+Merge with the method in `GOAL.md`. Then check main's CI on the merge commit and close the task yourself. The merge is your act and the author has finished by then, so done is the one status you always write: set the task to done with the merge commit in a comment, set the stage to merged, clear `owner`, and remove the `loop-owned` label if it has one. Leave the assignee as the record of who worked it. Remove the worktree and fill the slot with the next ready task.
 
 When several PRs are ready at once, merge one at a time. Each later one gets rebased on the new main and its CI re-run before it merges.
 
@@ -172,7 +188,7 @@ The parent may itself be running in a worktree: Remote Control and similar harne
 1. **Find out where you are** at startup: compare `git rev-parse --git-dir` with `git rev-parse --git-common-dir`. If they differ, you are in a worktree. Record the main checkout's path (the parent of the common dir) in a comment on the goal item.
 2. **Create task worktrees from the repo, not inside your own folder.** Fetch, then `git worktree add <dir> -b <branch> origin/<main>`. This works from inside a worktree. Put `<dir>` beside the main checkout or under the path `GOAL.md` gives, never nested in your own checkout.
 3. **Name them so a cleanup can tell them apart.** Use the prefix from `GOAL.md` (default `loop-`) for both the folder and the branch, with the goal and task in the name, e.g. folder `loop-<goal>-<task>`, branch `loop/<goal>/<task>`. Never reuse names another harness uses for its own sessions.
-4. **Record each worktree's path and branch** in the task's loop state before starting its author.
+4. **Record each worktree's path and branch** in the task's loop state when you assign the task, before starting its author.
 5. **Remove the worktree** with `git worktree remove` after its PR merges, and delete the local branch. Never remove a worktree you didn't create.
 6. **On restart, check each in-flight worktree still exists** (`git worktree list`). If a cleanup removed it, recreate it from the task's remote branch if it was pushed, or from main if not, and note it in a task comment. Authors push their branch early and often so a removed worktree loses little.
 
@@ -184,7 +200,7 @@ Every claim of progress needs evidence you read or produced yourself, never a su
 
 - tests and builds: run them, or read the CI result for the exact commit
 - PR state: query the repo host for threads, reviews and checks
-- tracker state: read it back after you change it
+- tracker state: read it back after you change it. What an author wrote there is its claim, so check it against the repo host before you act on it.
 
 If a check can't be run, the step isn't done. Record why.
 
@@ -202,7 +218,7 @@ New work resumes once main is green again.
 
 ## When to ask the human
 
-Merging task PRs that meet the merge rules in step 9, commenting on and resolving threads on those PRs, and creating and updating this goal's items in the tracker are part of the loop and need no question. Everything else outward-facing waits for the human. Stop and ask before any step that:
+Merging task PRs that meet the merge rules in step 9, commenting on and resolving threads on those PRs, and creating and updating this goal's items in the tracker are part of the loop and need no question. An author updates only its own task and creates only follow-ups linked to it. The goal item, question items and other tasks are yours. Everything else outward-facing waits for the human. Stop and ask before any step that:
 
 - can't be undone: deleting data, force-pushing to main or any branch that isn't the task's own PR branch, migrations on real data
 - spends money or creates paid resources
@@ -231,7 +247,7 @@ Before stopping, post a comment on the goal item that names the stop reason and 
 
 A run can end at any moment: compaction, a crash, a timeout, a self-stop. So:
 
-- update the task's status and loop state in the tracker before starting subagents and after every stage change
+- assign each task and write your part of its loop state before starting its author. The author updates the status, stage and comments at every stage change, so the tracker is never more than one step behind.
 - keep no plan, decision or result only in your context
 - on startup, reconcile every in-flight task against the tracker and repo host, and check its worktree still exists, before acting
 - never redo a merged task, and never retry an approach a task's comments already record as failed
@@ -242,24 +258,36 @@ Use the tool's own features where it has them: parent and child items, relation 
 
 **Statuses.** Map the loop's stages onto the tool's states:
 
-| Loop stage | Tracker status |
-|---|---|
-| not started, nothing blocking | ready (todo, backlog) |
-| blocked by a task or question | blocked, or ready plus a `blocked` label if the tool has no such state |
-| authoring | in progress |
-| in review, actioning review, ready to merge, merging | in review |
-| merged | done |
-| stopped by a limit | blocked, with a comment saying which limit |
+| Loop stage | Tracker status | Set by |
+|---|---|---|
+| not started, nothing blocking | ready (todo, backlog) | parent |
+| blocked by a task or question | blocked, or ready plus a `blocked` label if the tool has no such state | parent |
+| authoring | in progress | author, when it takes the task up |
+| in review, actioning review | in review | author |
+| stuck on something only the human can give | blocked, with a comment saying what it needs | author |
+| merged | done | parent, after the merge |
+| stopped by a limit | blocked, with a comment saying which limit | parent |
+
+Where a status the parent reads disagrees with the repo host, the parent corrects it and says so in a comment.
+
+**Assignment.** While an author works a task, the task is assigned to the agent's user in the tracker, named in `GOAL.md`: a bot, app or integration user if the tool has one. If it has none and the loop writes as the human's account, leave the assignee alone and add the `loop-owned` label. Either way the loop state's `owner` names the author that holds the task, and it is the source of truth: only one author holds a task at a time, and an author that finds another owner stops. Every author comment starts with its owner ID in brackets, such as `[abc-12/author-2]`, so a reader can tell it from the parent's and the human's comments when they share an account.
 
 **Labels.** Every item gets the goal's label. Follow-ups also get `follow-up`. Question items get `needs-human`.
 
 **Loop state.** On each task, in custom fields if the tool has them, otherwise as the last line of the description, rewritten in place:
 
 ```
-loop-state: {"tier": "fast", "escalated_round": null, "branch": "loop/auth/abc-12", "worktree": "/code/loop-auth-abc-12", "pr": 41, "stage": "actioning review", "review_cycle": 1, "tries": 1}
+loop-state: {"owner": "abc-12/author-2", "tier": "fast", "escalated_round": null, "branch": "loop/auth/abc-12", "worktree": "/code/loop-auth-abc-12", "pr": 41, "stage": "actioning review", "review_cycle": 1, "tries": 2}
 ```
 
-**Task comments.** One per stage change: PR opened with test commands and exit codes, review counts from the `loop-review` line, what the author fixed or handed on, escalation, failed approaches, merge commit.
+Who writes which field:
+
+- **Parent:** `owner`, `tier`, `escalated_round`, `branch`, `worktree`, `review_cycle` and `tries`. The limits live here so an author can't reset its own count. Add one to `tries` each time you start an author for a fresh approach after a failed one.
+- **Author:** `stage` and `pr`, and only while `owner` is its own ID. You write these two only to correct them against the repo host, or to set the stage to merged.
+
+You write your fields before starting an author or after it reports back, never while it runs, so the two never rewrite the line at once. Whoever writes reads the line first and keeps the other's fields as they are.
+
+**Task comments.** One per stage change, from whoever made the change. The author's: work started, PR opened with test commands and exit codes, review counts from the `loop-review` line, what it fixed, handed on or disputed, failed approaches, what it needs when stuck. The parent's: assignment, escalation, corrections, limits reached, merge commit.
 
 **Question items.** Title is the decision in a few words. Description:
 

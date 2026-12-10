@@ -1,6 +1,6 @@
 # agent-loop
 
-Runs a long goal as a loop. The parent agent takes a goal, asks only for the gaps, breaks it into tracker tasks, and works them to merged PRs: an author subagent per task, a cold adversarial reviewer on every PR, every review comment fixed or handed to a follow-up, then merge, with main watched throughout. Progress lives in the team's tracker (Orca, Linear, Jira, Asana or similar), so a fresh agent can pick up from any point.
+Runs a long goal as a loop. The parent agent takes a goal, asks only for the gaps, breaks it into tracker tasks, and works them to merged PRs: an author subagent per task that is assigned the tracker task and keeps its status and progress current, a cold adversarial reviewer on every PR, every review comment fixed or handed to a follow-up, then merge, with main watched throughout. Progress lives in the team's tracker (Orca, Linear, Jira, Asana or similar), so a fresh agent can pick up from any point.
 
 The procedure is in the skills. The rules a model can get wrong are also enforced by scripts in `harness/`, which the plugin's hooks run before every shell command, file read and write, and merge.
 
@@ -169,7 +169,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Rule.** A task stops and asks the human after 3 failed tries (each with a different approach) or 3 review cycles with blocking findings still open (limits from `GOAL.md`).
 
-**Script.** `harness/subagent-gate.sh` reads the task's `loop-state` (`tries`, `review_cycle`) from the tracker and refuses to start another author or reviewer past the limit.
+**Script.** `harness/subagent-gate.sh` (planned, not built yet) reads the task's `loop-state` (`tries`, `review_cycle`) from the tracker and refuses to start another author or reviewer past the limit. The author owns its task's status and stage, but only the parent writes these two counts, so an author can't reset its own limit. A hook can't tell which agent wrote a tracker field, so that split rests on the brief.
 
 - **Claude Code:** `PreToolUse` on the `Agent` tool runs the gate. Partial: the gate needs to know which task a subagent is for, so the parent must put the task ID in the description, and that's a convention the model has to follow.
 - **Codex:** has `SubagentStart`; whether it can deny isn't documented in what I read.
@@ -180,7 +180,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Rule.** At most 3 tasks in flight (from `GOAL.md`).
 
-- **Claude Code:** the subagent gate counts in-progress tasks in the tracker and denies a new author past the limit.
+- **Claude Code:** the subagent gate counts the goal's tasks that have an author `owner` in their loop state and denies a new author past the limit.
 - **Codex:** `agents.max_concurrent_threads_per_session` is a native cap, but it counts every subagent, reviewers included, so set it to cover authors plus reviewers.
 - **Cursor:** `subagentStart` gate, as for Claude Code.
 
@@ -240,7 +240,8 @@ These are judgment, or need the model's own reading, so no harness enforces them
 - decomposing the goal, sizing tasks, the dependency graph
 - how to review and what counts as blocking
 - fixing, handing on or disputing each comment
-- writing tracker state before starting a subagent, and claiming progress only with evidence (the done check and merge gate catch the worst failures of these)
+- assigning a task and writing its loop state before starting its author, and claiming progress only with evidence (the done check and merge gate catch the worst failures of these)
+- an author writing only to its own task and the follow-ups it creates: tracker tools name items too differently for a hook to tell one from another, so this rests on the brief, and on the parent checking what authors wrote against the repo host before every merge
 
 ## Not yet verified
 

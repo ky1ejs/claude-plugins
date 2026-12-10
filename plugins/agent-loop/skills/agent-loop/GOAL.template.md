@@ -47,6 +47,7 @@ When you write `GOAL.md`, follow each value with its source in square brackets: 
 - Status mapping onto ready, blocked, in progress, in review, done. **infer** from the tool's statuses, then **confirm** on the first goal
 - Where loop state goes: custom field names, or the description line. **infer**: custom fields if the project has them
 - Assign question items to: the human's user in the tool. **infer**
+- Assign tasks to, while an author works them: the agent's user in the tool, such as a bot, app or integration user. **infer** from the tool's members. **default:** if there is none, the `loop-owned` label, with the assignee left alone
 
 ### Models
 

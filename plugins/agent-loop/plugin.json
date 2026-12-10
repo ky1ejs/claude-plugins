@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agent-loop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Runs a long goal as a loop of tracked tasks worked to merged PRs: intake that asks only for the gaps, tasks in the team's tracker, author subagents, a cold adversarial review on every PR, and a harness that enforces the hard stops and the merge gate",
   "author": {
     "name": "Kyle Satti",
