@@ -24,7 +24,8 @@ agent-loop/
       asana.md
   harness/                           enforcement scripts every tool's hooks call
     lib.sh
-    hard-stops.sh                    pre-tool hook: hard stops, reviewer limits, merge gate
+    hard-stops.sh                    pre-tool hook: a short deny list, reviewer limits, merge gate
+    branch-rules.sh                  checks the repo host's rules on main, prints a ruleset
     merge-gate.sh                    every merge check the repo host can show
     review-verdict.sh                the latest loop-review verdict as JSON
     loop-status.sh                   the repo host's part of the STATUS block
@@ -77,12 +78,20 @@ In an interactive session, `/agent-loop:loop-start <goal>` starts or resumes the
 
 ## Making the repo host enforce it too
 
-Hooks only bind the agents that load them. The repo host binds everyone, so set these on the main branch's ruleset:
+Hooks only bind the agents that load them. The repo host binds everyone, so it is the loop's real guard. Set these on the main branch's ruleset:
 
 - block force-pushes and deletion
 - require a pull request, with conversations resolved and the branch up to date
 - require status checks to pass, including `loop-review` from `templates/ci/loop-review.yml`
+- no bypass actors, so the agent is bound even when it runs with your token
 - for a repo where merging deploys, a protected environment with required reviewers
+
+On GitHub, intake checks these with `harness/branch-rules.sh --repo <owner/repo> --branch main --check <job>...` and raises a decision for any gap. It never changes them. To apply the ruleset yourself, print it with your CI job names and post it:
+
+```
+plugins/agent-loop/harness/branch-rules.sh --print-ruleset --check <job> --check loop-review > ruleset.json
+gh api -X POST repos/<owner>/<repo>/rulesets --input ruleset.json
+```
 
 When you upgrade from 0.1.0, copy `templates/ci/loop-review.yml` into the repo again. Its job is now named `loop-review-verdict`, and the merge gate leaves that job out of its CI count; the old `verdict` job counts as CI, so on its own it would meet `require-ci: yes`.
 
@@ -90,7 +99,7 @@ When you upgrade from 0.1.0, copy `templates/ci/loop-review.yml` into the repo a
 
 | # | Rule | Built here |
 |---|---|---|
-| 1 | Hard stops on risky commands | `hard-stops.sh`: pushes to main, force-pushes off the loop prefix, branch deletes, credential files, CI and hook settings, the run's own settings, `- deny:` patterns from `GOAL.md` |
+| 1 | Hard stops on risky commands | The repo host's rules on main, checked at intake by `branch-rules.sh` (`templates/rulesets/github-main.json` is the ruleset to apply). On top, `hard-stops.sh`: pushes to main or off the loop prefix, force-pushes without a lease, host settings and rules, credential files, CI and hook settings, the run's own settings, `- deny:` patterns from `GOAL.md` |
 | 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge` (with `-R` respected), `gh api …/pulls/N/merge` and MCP merge tools. GraphQL merge mutations and auto-merge (`gh pr merge --auto`, the REST auto-merge endpoint and MCP auto-merge tools) are refused outright. The gate reads the PR through GraphQL, so where GraphQL is refused it refuses every merge. Follow-up tasks, acceptance checks and the PR's head branch matching the one recorded on the task stay with the agent |
 | 3 | Parsed review verdict | `review-verdict.sh`, and the CI template for the repo host |
 | 9 | Ask before a merge that deploys | in `merge-gate.sh` |
@@ -98,7 +107,7 @@ When you upgrade from 0.1.0, copy `templates/ci/loop-review.yml` into the repo a
 | 12 | Only remove the loop's own worktrees | in `hard-stops.sh` |
 | 4 to 8, 11 | Done check, limits, model tier, author's own branch | Planned: a stop hook on `loop-status.sh` and a subagent gate. Until then the skills carry them. The hook already keeps pushes on the loop prefix, but not on the author's own branch |
 
-Shell checks split the command into words the way the shell would, through quotes, `&&`, `;`, `&`, pipes, subshells, loops and `if`s, `bash -c`, `eval` and wrappers such as `sudo`, `env`, `timeout` and `nice` with their own options (each place the wrapped command could start is checked, a command with more than 8 option values before it, counted through any chained wrappers, is refused so the check stays fast, and `env -S` is read as a command line), and follow `cd` and `git -C` to find which branch a push comes from. The words are read twice, once with a `#` that starts a word read as a comment, so a quote inside a comment opens nothing, and once with `#` read as a plain character, since inside backticks or `(( ))` it isn't always a comment. Either reading can refuse. The body of a heredoc that `cat` writes to a file is data, not commands, in one plain shape only: the command's first line is `cat > <plain path> <<'X'` (or `<<"X"` or `<<\X`) and nothing follows the closing delimiter. So a review that names `gh pr merge` in backticks is not refused, and the hook never has to guess at the shell's quoting. Any other heredoc is checked whole. A push from a folder the hook can't resolve is refused. A command that takes the hook more than 60 seconds to check is refused, and asks to be split (`AL_HOOK_TIME_LIMIT` can lower that limit, never raise it). They still catch an agent's ordinary commands, not a determined bypass such as a script that pushes for it, which is why the repo host's ruleset matters.
+The hook reads each command as text, not as the shell would. It cuts the command at `;`, `&`, `|`, parentheses and backticks, drops quotes and redirections, and checks each piece. It refuses when it can't tell: a push whose branch is built from a variable or a glob, a push of `HEAD` after a `cd` or with `git -C`, a review posted from stdin with no heredoc to read. Some plain commands are refused too, such as a commit whose message names `git push origin main`; reword the message or split the command. The body of a heredoc that `cat` writes to a file is data, not commands, so a review that names `gh pr merge` in backticks is not refused. The hook catches an agent's ordinary commands, not a determined bypass such as a script that pushes for it. That is the repo host's job, which is why intake checks its rules.
 
 ## Testing
 
@@ -132,9 +141,9 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 1. Hard stops on risky commands
 
-**Rule.** Deny, and tell the agent to ask the human, before: force-pushing to main or any branch without the loop's prefix (`--force-with-lease` on the task's own `loop/` branch is fine); changing a branch through `gh api` (REST ref writes, merges, branch renames or GraphQL ref mutations), or writing a file through it without naming a branch other than main, or with the branch or query read from a file the hook can't see (file and branch tools of an MCP server are not covered); running the deploy commands named in `GOAL.md`; reading or writing credential files (`.env*`, keys, `~/.ssh`, cloud and registry credentials); migrating a real database; changing CI config, branch protection or rulesets (by `gh api`), the repo's own settings (`gh api` on the repo or `gh repo edit`), or hook and harness settings; changing `.loop/settings.md` outside intake (the hook can't tell intake from later, so this one is LOOP.md's rule only); anything under **Ask first** in `GOAL.md` that a command pattern can express.
+**Rule.** The repo host's rules on main are the guard: a required pull request with threads resolved, required checks on an up-to-date branch, no force-pushes or deletion, no bypass. On top, deny and tell the agent to ask the human before: pushing to main or a branch without the loop's prefix, or force-pushing without `--force-with-lease`; merging any way but `gh pr merge <number>`; writing to main through `gh api`, or writing a file through it without naming the branch; changing the repo's settings, rules, protection, secrets, keys or collaborators; reading or writing credential files (`.env*`, keys, `~/.ssh`, cloud and registry credentials); writing CI config, hook and harness settings, `GOAL.md` or the run marker; anything under **Ask first** in `GOAL.md` that a command pattern can express, such as deploys and real-database migrations; changing `.loop/settings.md` outside intake (the hook can't tell intake from later, so this one is LOOP.md's rule only). MCP tools are covered only for merges (through the gate), auto-merge, and the cold reviewer's limits; an MCP server's file and branch tools rest on the host's rules.
 
-**Script.** `harness/hard-stops.sh`, reading the deny patterns from `<run-dir>/GOAL.md`.
+**Script.** `harness/branch-rules.sh` at intake for the host's rules. `harness/hard-stops.sh` for the deny list, reading the deny patterns from `<run-dir>/GOAL.md`. It matches text and refuses when unsure, so it stays short; the host's rules catch what it misses.
 
 - **Claude Code:** `PreToolUse` command hook on `Bash`, `Write`, `Edit` and `Read`, exit 2 to deny. The hook command turns any other non-zero exit, such as a crash, into 2, since Claude Code lets a step through on other exits. Permission deny rules such as `Bash(git push --force *)` add a second layer but miss variants like `git -C . push`, and plugins can't ship them (as far as the docs show), so the hook is the real boundary.
 - **Codex:** runs only once the plugin is installed manually in the desktop app and you've trusted its hooks. `PreToolUse` hook on shell, `apply_patch`, `Edit`, `Write` and MCP tools, exit 2 or `permissionDecision: "deny"`. Hosted tools such as web search aren't covered, and Codex's docs call hooks "a guardrail, not a complete enforcement boundary". Back it with a rules file (`prefix_rule(..., decision="forbidden")` in `.codex/rules/`) and `workspace-write` sandboxing, which already makes `.git` and `.codex` read-only.

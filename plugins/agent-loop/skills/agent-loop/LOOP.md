@@ -54,20 +54,23 @@ Any other agent harness needs an equivalent: something that restarts the parent 
 
 ## Hard stops
 
-A pre-tool hook runs a script, not a model, before every shell command, file read and write, and repo-host merge. This plugin ships one (`harness/hard-stops.sh`, wired in `hooks/` and `cursor/`) for the agents that load plugin hooks. It acts only while `<git-common-dir>/loop/active` exists. It denies the step and tells the agent to ask the human when the step would:
+The repo host's branch rules are the guard. A rule on main that requires a pull request with every thread resolved, requires the CI checks to pass on an up-to-date branch, and blocks force-pushes and deletion binds every agent and every token, whether hooks run or not. Intake checks these rules with `harness/branch-rules.sh` (step 1) and asks the human to set any that are missing. You never change them yourself.
 
-- force-push to main, the default branch, or any branch without the loop's prefix. Force-pushing a task's own `loop/` branch with `--force-with-lease` is fine.
-- deploy or apply to a live environment (the deploy commands named in `GOAL.md`)
+On top of that, a pre-tool hook (`harness/hard-stops.sh`, wired in `hooks/` and `cursor/`) runs a short deny list for the agents that load plugin hooks. It reads each command as text and refuses when it can't tell, so a command it can't read plainly is refused rather than guessed at. It acts only while `<git-common-dir>/loop/active` exists. It denies the step and tells the agent to ask the human when the step would:
+
+- push to main or to a branch without the loop's prefix, or force-push without `--force-with-lease`
+- merge any way but `gh pr merge <number>`, which runs the merge gate in step 9 (`harness/merge-gate.sh`)
+- write to main through the host's API, or write a file through the API without naming the branch
+- change the repo's settings, rules, branch protection, secrets, keys or collaborators on the host
 - read or write credential files: `.env*`, keys and certificates, `~/.ssh`, cloud and package-registry credentials
-- run a migration against a real database
-- change CI configuration, branch protection or rulesets, the repo's own settings (such as its default branch), or the hook and harness settings themselves
-- match anything under **Ask first** in `GOAL.md` that a command pattern can express (its `- deny:` lines)
-- remove a worktree the loop didn't create
-- merge a PR that fails the merge gate in step 9 (`harness/merge-gate.sh`)
+- write CI configuration, the hook and harness settings, `GOAL.md` or the run marker, or delete the run folder
+- remove a worktree without the loop's prefix
+- match a `- deny:` line under **Ask first** in `GOAL.md`: deploys, migrations against a real database, and anything else a command pattern can express
+- post a PR review or a `loop-review` line, from any named agent but the cold reviewer. The cold reviewer itself may only post comment reviews and replies: no approvals, requested changes, resolved threads or git commands that change the repo.
 
 Changing `.loop/settings.md` outside intake needs the human too. The hook can't tell intake from later, so that one rests on you and on the review of the PR that lands it.
 
-Where your agent doesn't run the plugin's hooks, follow this list yourself, and run `harness/merge-gate.sh <pr>` before every merge. This list is the security boundary. A permission classifier, such as auto mode's, is a second look on top of it, not a replacement. Every subagent runs under the same hook.
+Where your agent doesn't run the plugin's hooks, follow this list yourself, and run `harness/merge-gate.sh <pr>` before every merge. The branch rules still hold you. A permission classifier, such as auto mode's, is a second look on top of both, not a replacement. Every subagent runs under the same hook.
 
 ## The flow
 
@@ -89,6 +92,7 @@ The human starts the loop with a prompt or a resource: a sentence, a doc, a note
    - this run's settings to `<run-dir>/GOAL.md`, with the goal item's ID and the harness settings `GOAL.template.md` lists
    - then the run folder's absolute path to `<git-common-dir>/loop/active`, which turns the hard stops on. From here `GOAL.md` and the marker are locked, so settle the settings first. Changing them later needs the human.
    - then check the hard stops are live: run `git push --dry-run origin HEAD:<main>`. The harness must refuse it. If it runs, the hooks aren't active here (Codex runs a plugin's hooks only once the human trusts them). Tell the human, and follow every hard stop yourself until they fix it.
+   - then, on GitHub, check the repo host's rules on main: `harness/branch-rules.sh --repo <owner/repo> --branch <main> --check <job>` with one `--check` per required CI job, plus `--check loop-review` if the repo uses `templates/ci/loop-review.yml`. If it reports anything missing, raise one decision (`DECISIONS.md`) listing the gaps, with the ruleset that `--print-ruleset` prints and the command to apply it. Applying it is the human's. The run carries on meanwhile, with the hook as the only guard until they answer.
    - create the PR media branch if it doesn't exist, from an empty commit so it carries no code for CI or preview deploys to build: `git commit-tree -m "loop media [skip ci]" 4b825dc642cb6eb9a060e54bf8d69288fbee4904` prints a commit, then `git push origin <that commit>:refs/heads/loop-media`. Authors upload captures to it
    - repo-wide settings to `.loop/settings.md`. If the file is new or changed, add a small task to land it through the normal PR flow. The next goal in this repo then asks only about the goal itself.
 
