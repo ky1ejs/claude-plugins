@@ -37,6 +37,7 @@ When you write `GOAL.md`, follow each value with its source in square brackets: 
 - Reverts allowed when main breaks. **default:** no, ask
 - Worktree folder and prefix. **default:** beside the main checkout, prefix `loop-`
 - Status commands for the STATUS block: list this goal's tasks, its PRs with check state, and main's latest CI. **infer**
+- PR media: where screenshots, videos and GIFs of visible changes go so they show in the PR. **infer** from how the repo's PRs carry images. **default:** a `loop/media` branch that is never merged, linked from the PR description by path
 - Ask first: steps that need the human's yes beyond LOOP.md's defaults, e.g. adding a dependency, changing a public API, schema changes. **confirm** on the first goal
 
 ### Tracker

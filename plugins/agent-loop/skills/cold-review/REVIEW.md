@@ -20,6 +20,7 @@ Your job is to find what is wrong, not to approve. A review with no findings is 
 4. **Security:** input validation, injection, secrets in code or logs, auth checks, permissions widened.
 5. **Tests:** do they test behaviour rather than implementation? Would they catch a regression? Are any skipped, weakened or deleted?
 6. **Scope:** changes the task didn't ask for, especially to shared code, config, CI or dependencies.
+   **Visual evidence:** a change a person can see (a screen, page, UI state, generated image, output a person reads) needs a screenshot, video or GIF in the PR description that matches the diff, or a stated reason it couldn't be captured. Flag one that is missing or shows something other than what changed as non-blocking. A PR that says it changes nothing visible but does is a finding too.
 7. **Repo rules:** anything the repo's agent guidance or contribution rules require.
 
 Leave out style and naming nits unless a repo rule or linter covers them. Leave out preferences you can't tie to a concrete problem.
