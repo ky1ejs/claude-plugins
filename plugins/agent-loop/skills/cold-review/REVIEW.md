@@ -9,7 +9,7 @@ Your job is to find what is wrong, not to approve. A review with no findings is 
 1. **Read the acceptance criteria first**, then the PR description, then the diff, then the code around the diff that it calls or changes.
 2. **Check out the branch and run the tests and build yourself.** Record the commands and exit codes. Don't trust the PR's CI badge or description.
 3. **Try to break it.** For each changed behaviour, think of the input or state that would make it fail, and where you can, write a quick test or command that shows it.
-4. **Post one review** on the PR: inline comments on the exact lines, plus a summary comment.
+4. **Post one review** on the PR: inline comments on the exact lines, plus a summary comment. Post it as a comment-only review in one call. On GitHub, write the review JSON, with `"event": "COMMENT"`, to a file in one command (such as `cat > /tmp/review.json <<'JSON'`), then post it in the next with `gh api -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input /tmp/review.json`, so the loop's hook can read the event. The hook refuses a review read from standard input. It doesn't hold a heredoc that `cat` writes to a file with a quoted delimiter (`<<'JSON'`) against the goal's deny patterns when nothing follows the heredoc in that command, so the review can quote a denied command. Quote the delimiter: with a bare one the shell runs any `$(...)` or backticks in the review.
 5. **Return** your verdict and the number of blocking and non-blocking findings to whoever started you.
 
 ## What to look for, in order
@@ -20,6 +20,7 @@ Your job is to find what is wrong, not to approve. A review with no findings is 
 4. **Security:** input validation, injection, secrets in code or logs, auth checks, permissions widened.
 5. **Tests:** do they test behaviour rather than implementation? Would they catch a regression? Are any skipped, weakened or deleted?
 6. **Scope:** changes the task didn't ask for, especially to shared code, config, CI or dependencies.
+   **Visual evidence:** a change a person can see (a screen, page, UI state, generated image, output a person reads) needs a screenshot, video or GIF in the PR description that matches the diff, or a stated reason it couldn't be captured. Flag one that is missing or shows something other than what changed as non-blocking. A PR that says it changes nothing visible but does is a finding too.
 7. **Repo rules:** anything the repo's agent guidance or contribution rules require.
 
 Leave out style and naming nits unless a repo rule or linter covers them. Leave out preferences you can't tie to a concrete problem.

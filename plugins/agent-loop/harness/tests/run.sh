@@ -160,8 +160,75 @@ hook 2 "reviewer writes a file via the shell" "$(bash_in 'echo x > src/a.ts' "$R
 hook 0 "reviewer writes to /tmp" "$(bash_in 'git diff main > /tmp/diff.txt' "$REPO" cold-reviewer)"
 hook 2 "reviewer commits" "$(bash_in 'git commit -am x' "$REPO" cold-reviewer)"
 hook 0 "reviewer posts its verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" cold-reviewer)"
-hook 2 "author posts a verdict" "$(bash_in 'gh pr comment 3 -b "<!-- loop-review: {} -->"' "$REPO" author)"
+hook 2 "author posts a verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" author)"
+hook 2 "author posts a verdict through the API" "$(bash_in 'gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body="<!-- loop-review: {} -->"' "$REPO" author)"
+hook 2 "author posts a verdict through GraphQL by path" "$(bash_in 'gh api /graphql -f query="mutation{addPullRequestReview(input:{body:\"<!-- loop-review: {} -->\"}){clientMutationId}}"' "$REPO" author)"
+hook 2 "author posts a verdict through GraphQL by URL" "$(bash_in 'gh api https://api.github.com/graphql -f query="mutation{addPullRequestReview(input:{body:\"<!-- loop-review: {} -->\"}){clientMutationId}}"' "$REPO" author)"
+hook 0 "author replies on a thread naming /reviews and the marker" "$(bash_in 'gh api repos/o/r/pulls/3/comments -F in_reply_to=9 -f body="The reviewer posts to /reviews with <!-- loop-review: {} -->"' "$REPO" author)"
+hook 0 "author edits its PR body naming /reviews and the marker" "$(bash_in 'gh pr edit 3 --body "Reviews go to /reviews and end with <!-- loop-review: {} -->"' "$REPO" author)"
+hook 0 "author edits its tracker issue that quotes the verdict marker" "$(bash_in 'gh issue edit 5 --body "The reviewer ends with <!-- loop-review: {} -->"' "$REPO" author)"
+for f in abc-12/hooks-panel.png abc-12/rulesets.png abc-12/environments.gif abc-12/git/refs.png abc-12/pulls/3/merge.png; do
+  hook 0 "author uploads media named $f" "$(bash_in "gh api -X PUT repos/o/r/contents/$f -f message=x -F content=@/tmp/a.b64 -f branch=loop-media" "$REPO" author)"
+done
 hook 0 "author edits" "$(file_in Edit "$REPO/src/a.ts" author)"
+for c in "gh secret set TOKEN -b x" "gh variable delete X" "gh workflow disable ci.yml" "gh api -X PUT repos/o/r/actions/permissions -F enabled=false" \
+  "gh api -X PUT repos/o/r/environments/prod -f wait_timer=0" "gh api -X PUT repos/o/r/actions/workflows/ci.yml/disable"; do
+  hook 2 "author changes CI settings: $c" "$(bash_in "$c" "$REPO" author)"
+done
+for c in "gh secret list" "gh workflow list" "gh api repos/o/r/actions/permissions" "gh api repos/o/r/environments"; do
+  hook 0 "author reads CI settings: $c" "$(bash_in "$c" "$REPO" author)"
+done
+hook 2 "API workflow write to the media branch" "$(bash_in 'gh api -X PUT repos/o/r/contents/.github/workflows/x.yml -f message=x -f content=eA== -f branch=loop-media' "$REPO" author)"
+mcp_in() { jq -cn --arg d "$REPO" --arg t "$1" --arg b "$2" '{hook_event_name:"PreToolUse", tool_name:$t, cwd:$d, tool_input:{body:$b, description:$b}, agent_type:"author"}'; }
+hook 0 "author updates its tracker task that quotes the verdict marker" "$(mcp_in mcp__orca__update_task 'Task notes: the reviewer ends with <!-- loop-review: {} -->')"
+hook 2 "author posts a verdict through an MCP review tool" "$(mcp_in mcp__github__pull_request_review_write '<!-- loop-review: {} -->')"
+hook 2 "API file write with no branch" "$(bash_in 'gh api -X PUT repos/o/r/contents/m/a.png -f message=x -f content=eA==' "$REPO" author)"
+hook 2 "API file write to main" "$(bash_in 'gh api -X PUT repos/o/r/contents/m/a.png -f message=x -f content=eA== -f branch=main' "$REPO" author)"
+hook 0 "API file write to the media branch" "$(bash_in 'gh api -X PUT repos/o/r/contents/abc-12/a.png -f message=x -f content=eA== -f branch=loop-media' "$REPO" author)"
+hook 0 "API file read" "$(bash_in 'gh api repos/o/r/contents/README.md' "$REPO" author)"
+hook 2 "API branch delete" "$(bash_in 'gh api -X DELETE repos/o/r/git/refs/heads/loop-media' "$REPO" author)"
+hook 2 "API branch move" "$(bash_in 'gh api repos/o/r/git/refs/heads/main -f sha=abc -F force=true' "$REPO" author)"
+hook 2 "API branch delete, -X joined" "$(bash_in 'gh api -XDELETE repos/o/r/git/refs/heads/loop-media' "$REPO" author)"
+hook 0 "thread reply that quotes a contents path" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -f body="see repos/o/r/contents/a and repos/o/r/git/refs"' "$REPO" author)"
+hook 2 "API file write with --input" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png --input body.json' "$REPO" author)"
+hook 0 "API file write with the content from a file" "$(bash_in 'gh api -X PUT repos/o/r/contents/abc-12/a.png -f message=x -F content=@a.b64 -f branch=loop-media' "$REPO" author)"
+hook 2 "GraphQL commit on a branch" "$(bash_in 'gh api graphql -f query="mutation { createCommitOnBranch(input: {}) { commit { oid } } }"' "$REPO" author)"
+printf '%s' '{"event": "COMMENT", "body": "Mentions mergeBranch, dismissals and event=APPROVE in passing."}' > "$REPO/review-ok.json"
+printf '%s' '{"event": "APPROVE", "body": "x"}' > "$REPO/review-approve.json"
+hook 0 "reviewer posts a comment review with --input" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input review-ok.json' "$REPO" cold-reviewer)"
+hook 2 "reviewer approves with --input" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input review-approve.json' "$REPO" cold-reviewer)"
+hook 2 "reviewer's --input file can't be read" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input nowhere.json' "$REPO" cold-reviewer)"
+rm -f "$REPO/review-ok.json" "$REPO/review-approve.json"
+hook 2 "API merge into main" "$(bash_in 'gh api repos/o/r/merges -f base=main -f head=loop/x' "$REPO" author)"
+hook 2 "API branch rename" "$(bash_in 'gh api -X POST repos/o/r/branches/loop-media/rename -f new_name=main' "$REPO" author)"
+hook 2 "GraphQL ref change at /graphql" "$(bash_in 'gh api /graphql -f query="mutation { createRef(input: {}) { ref { name } } }"' "$REPO" author)"
+hook 2 "GraphQL query from a file" "$(bash_in 'gh api graphql -F query=@q.graphql' "$REPO" author)"
+hook 2 "API file write with the branch from a file" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png -F content=@a.b64 -F branch=@b.txt' "$REPO" author)"
+hook 2 "API file write to refs/heads/main" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png -F content=@a.b64 -f branch=refs/heads/main' "$REPO" author)"
+hook 0 "thread reply that quotes a -F file field" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -f body="use -F content=@clip.b64 here"' "$REPO" cold-reviewer)"
+hook 0 "raw field that starts with @" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png -F content=@a.b64 -f branch=@media' "$REPO" author)"
+hook 2 "reviewer's relative --input after cd" "$(bash_in 'cd /tmp && gh api -X POST repos/o/r/pulls/3/reviews --input review.json' "$REPO" cold-reviewer)"
+hook 2 "API branch protection removal" "$(bash_in 'gh api -X DELETE repos/o/r/branches/main/protection' "$REPO" author)"
+hook 2 "API ruleset change" "$(bash_in 'gh api -X PUT repos/o/r/rulesets/5 --input rules.json' "$REPO" author)"
+hook 2 "API default branch change" "$(bash_in 'gh api -X PATCH repos/o/r -f default_branch=loop/x' "$REPO" author)"
+for e in "-X POST orgs/o/rulesets --input r.json" "-X PUT orgs/o/rulesets/5 --input r.json" "-X DELETE orgs/o/rulesets/5" "-X PUT repos/o/r/collaborators/bob" "-X POST repos/o/r/keys -f key=x" "-X POST repos/o/r/transfer -f new_owner=x"; do
+  hook 2 "API admin write: $e" "$(bash_in "gh api $e" "$REPO" author)"
+done
+for c in "rename other" "archive --yes" "delete o/r --yes"; do
+  hook 2 "gh repo $c" "$(bash_in "gh repo $c" "$REPO" author)"
+done
+hook 2 "GraphQL archiveRepository" "$(bash_in 'gh api graphql -f query="mutation{archiveRepository(input:{repositoryId:\"x\"}){clientMutationId}}"' "$REPO" author)"
+hook 0 "gh repo view" "$(bash_in 'gh repo view o/r' "$REPO" author)"
+hook 2 "gh repo edit" "$(bash_in 'gh repo edit --default-branch loop/x' "$REPO" author)"
+hook 0 "API read of the repo" "$(bash_in 'gh api repos/o/r --jq .default_branch' "$REPO" author)"
+hook 2 "GraphQL branch protection removal" "$(bash_in 'gh api graphql -f query="mutation { deleteBranchProtectionRule(input: {branchProtectionRuleId: \"x\"}) { clientMutationId } }"' "$REPO" author)"
+hook 2 "GraphQL ruleset change" "$(bash_in 'gh api graphql -f query="mutation { updateRepositoryRuleset(input: {}) { ruleset { id } } }"' "$REPO" author)"
+hook 0 "thread reply that mentions mergePullRequest" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -f body="mergePullRequest is refused by the hook"' "$REPO" author)"
+hook 0 "reviewer reply that quotes event=APPROVE and dismissals" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -f body="no event=APPROVE here, nor dismissals"' "$REPO" cold-reviewer)"
+hook 0 "reviewer -F body that quotes content=@file" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -F body="use -F content=@clip.b64 here"' "$REPO" cold-reviewer)"
+hook 2 "reviewer approves with -f event" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews -f event=APPROVE -f body=ok' "$REPO" cold-reviewer)"
+hook 2 "reviewer resolves a thread through the API" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/ccr/comments/9/resolve' "$REPO" cold-reviewer)"
+hook 2 "reviewer approves through GraphQL" "$(bash_in 'gh api graphql -f query="mutation { addPullRequestReview(input: {pullRequestId: \"x\", event: APPROVE}) { clientMutationId } }"' "$REPO" cold-reviewer)"
 
 # --- other tools' input shapes -------------------------------------------------------------------
 
@@ -183,7 +250,8 @@ mkdir -p "$FAKE/bin"
 cat > "$FAKE/bin/gh" <<'GH'
 #!/usr/bin/env bash
 # Answers from files in $FAKE_GH: pr.json, reviews.json (REST reviews), behind, main-runs.json,
-# main-status, threads.
+# main-status (failing status contexts on main, one per line), threads. With --paginate,
+# main-runs-2.json and main-status-2 are the second pages.
 [ -z "${FAKE_GH_LOG:-}" ] || printf '%s\n' "$*" >> "$FAKE_GH_LOG"
 # changes-<sha> files hold a commit's changes against the base (head: changes-abc).
 case "$*" in
@@ -191,8 +259,15 @@ case "$*" in
   *"/reviews"*) cat "$FAKE_GH/reviews.json" ;;
   *compare*behind_by*) cat "$FAKE_GH/behind" ;;
   *compare*) all="$*"; sha=${all##*...}; sha=${sha%% *}; cat "$FAKE_GH/changes-$sha" 2>/dev/null || echo "[\"$sha\"]" ;;
-  *check-runs*) jq -r '[.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name] | join(", ")' "$FAKE_GH/main-runs.json" ;;
-  *"/status"*) cat "$FAKE_GH/main-status" ;;
+  *check-runs*)
+    pages=("$FAKE_GH/main-runs.json")
+    case "$*" in *--paginate*) [ ! -f "$FAKE_GH/main-runs-2.json" ] || pages+=("$FAKE_GH/main-runs-2.json") ;; esac
+    for page in "${pages[@]}"; do
+      jq -r '.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name' "$page"
+    done ;;
+  *"/status"*)
+    cat "$FAKE_GH/main-status"
+    case "$*" in *--paginate*) [ ! -f "$FAKE_GH/main-status-2" ] || cat "$FAKE_GH/main-status-2" ;; esac ;;
   *graphql*) cat "$FAKE_GH/threads" ;;
   *) echo "fake gh: unhandled: $*" >&2; exit 1 ;;
 esac
@@ -207,14 +282,15 @@ good_state() {
                       {"__typename":"StatusContext","context":"loop-review","state":"SUCCESS"}]}
 J
   cat > "$FAKE/reviews.json" <<'J'
-[{"submitted_at":"2026-12-01T10:00:00Z","commit_id":"old","user":{"login":"bot"},"body":"x\n<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 2, \"nonblocking\": 0} -->"},
- {"submitted_at":"2026-12-01T12:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Summary\n<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 1} -->"},
- {"submitted_at":"2026-12-01T13:00:00Z","commit_id":"abc","user":{"login":"author"},"body":"LGTM"}]
+[{"id":101,"submitted_at":"2026-12-01T10:00:00Z","commit_id":"old","user":{"login":"bot"},"body":"x\n<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 2, \"nonblocking\": 0} -->"},
+ {"id":102,"submitted_at":"2026-12-01T12:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Summary\n<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 1} -->"},
+ {"id":103,"submitted_at":"2026-12-01T13:00:00Z","commit_id":"abc","user":{"login":"author"},"body":"LGTM"}]
 J
   rm -f "$FAKE"/changes-*
   echo 0 > "$FAKE/behind"
   echo '{"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}' > "$FAKE/main-runs.json"
-  echo success > "$FAKE/main-status"
+  : > "$FAKE/main-status"
+  rm -f "$FAKE/main-runs-2.json" "$FAKE/main-status-2"
   echo 0 > "$FAKE/threads"
 }
 
@@ -226,16 +302,55 @@ gate() {
 }
 
 good_state; gate 0 "all green"
+good_state; out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
+if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 102 ]; then ok; else bad "review-verdict: prints the counted review's id" "$out"; fi
 good_state; echo 3 > "$FAKE/behind"; gate 1 "behind main"
 good_state; jq '.isDraft=true' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "draft"
 good_state; jq '.statusCheckRollup[0].conclusion="FAILURE"' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "failed check"
 good_state; jq '.statusCheckRollup[0].status="IN_PROGRESS"' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "running check"
 good_state; jq '.statusCheckRollup=[]' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "no checks"
 good_state; echo '{"check_runs":[{"name":"build","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; gate 1 "main red"
+# The fix for a red main may merge: labelled main-fix, and main's failing check passed on the PR.
+good_state; echo '{"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main red, main-fix PR passes main's failing check"
+good_state; echo '{"check_runs":[{"name":"build","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "main red, main-fix PR didn't run main's failing check"
+good_state; echo ci/external > "$FAKE/main-status"; gate 1 "main commit status red"
+good_state; jq '.statusCheckRollup=[{"__typename":"CheckRun","name":"loop-review-verdict","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"loop-review","state":"SUCCESS"}]' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "only the loop-review checks ran"
+good_state; jq '.statusCheckRollup += [{"__typename":"CheckRun","name":"loop-review-verdict","status":"COMPLETED","conclusion":"CANCELLED"}]' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "a cancelled loop-review-verdict run doesn't block"
+good_state; echo '{"check_runs":[{"name":"lint","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs-2.json"; gate 1 "main red on a check run past the first page"
+good_state; echo ci/external > "$FAKE/main-status-2"; gate 1 "main red on a commit status past the first page"
+good_state; echo ci/external > "$FAKE/main-status"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "main commit status red, main-fix PR never ran that status"
+good_state; echo loop-review > "$FAKE/main-status"; jq '. + {labels:[{name:"main-fix"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main commit status red, main-fix PR passed that status"
+# A matrix job's name holds a comma; it must still match the PR's check.
+good_state; echo '{"check_runs":[{"name":"test (ubuntu-latest, 20)","status":"completed","conclusion":"failure"}]}' > "$FAKE/main-runs.json"; jq '. + {labels:[{name:"main-fix"}]} | .statusCheckRollup[0].name="test (ubuntu-latest, 20)"' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 0 "main red on a matrix job, main-fix PR passed it"
 good_state; echo 2 > "$FAKE/threads"; gate 1 "unresolved threads"
+good_state; printf '0\n0\n1\n' > "$FAKE/threads"; gate 1 "an unresolved thread on a later page"
+good_state; printf '0\nnull\n' > "$FAKE/threads"; gate 1 "a page of threads that won't read"
 good_state; echo '[]' > "$FAKE/reviews.json"; gate 1 "no verdict"
 good_state; echo '[{"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 1, \"nonblocking\": 0} -->"}]' > "$FAKE/reviews.json"; gate 1 "blocking findings"
 good_state; echo '[{"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"ok\", \"blocking\": 0} -->"}]' > "$FAKE/reviews.json"; gate 1 "malformed verdict"
+good_state; echo '[{"id":104,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"ok\", \"blocking\": 0} -->"}]' > "$FAKE/reviews.json"
+out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1); code=$?
+if [ "$code" = 1 ] && printf '%s' "$out" | grep -q 'review_id 104'; then ok; else bad "review-verdict: a malformed line names its review_id (exit $code)" "$out"; fi
+# A newer review whose marker is badly wrapped is still the latest: no fallback to an older verdict.
+good_state; jq '. + [{"id":105,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 0}"}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
+out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1); code=$?
+if [ "$code" = 1 ] && printf '%s' "$out" | grep -q 'review_id 105'; then ok; else bad "review-verdict: a badly wrapped marker is the latest review (exit $code)" "$out"; fi
+# A later review that only mentions loop-review, with no marker, doesn't replace the verdict.
+good_state; jq '. + [{"id":106,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"The loop-review verdict above is right."}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
+out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
+if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 102 ]; then ok; else bad "review-verdict: a plain mention of loop-review isn't a review verdict" "$out"; fi
+
+good_state; jq '. + [{"id":107,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Agree with the loop-review: verdict above."}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
+out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
+if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 102 ]; then ok; else bad "review-verdict: loop-review: mid-sentence isn't a review verdict" "$out"; fi
+
+good_state; jq '. + [{"id":108,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Two blocking. <!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 2, \"nonblocking\": 0} -->"}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
+out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
+if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 108 ]; then ok; else bad "review-verdict: a marker after text on its line still counts" "$out"; fi
+
+# The CI template copies review-verdict.sh's selection; keep the two the same.
+sel() { grep -E 'select\(\(\.body|match\("<!--' "$1" | sed -E 's/^[[:space:]|]+//'; }
+if [ -n "$(sel "$HARNESS/review-verdict.sh")" ] && [ "$(sel "$HARNESS/review-verdict.sh")" = "$(sel "$HARNESS/../templates/ci/loop-review.yml")" ]; then ok; else bad "the CI template's review selection matches review-verdict.sh" "$(sel "$HARNESS/review-verdict.sh"; sel "$HARNESS/../templates/ci/loop-review.yml")"; fi
 # A verdict in a plain comment doesn't count: the gate reads reviews only.
 good_state; echo '[]' > "$FAKE/reviews.json"; jq '. + {comments:[{body:"<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 0} -->"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "verdict only in a comment"
 # A review on an older commit counts only if the PR's changes are the same.
@@ -265,10 +380,78 @@ out=$(jq -cn --arg d "$REPO" '{hook_event_name:"beforeMCPExecution", tool_name:"
 if [ "$code" = 2 ]; then ok; else bad "hook: Cursor bare merge_pull_request refused when gate fails (exit $code)" "$out"; fi
 hook 2 "GraphQL merge mutation" "$(bash_in "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'")"
 hook 2 "REST merge" "$(bash_in 'gh api -X PUT repos/o/r/pulls/7/merge')"
+fakehook() { local want=$1 desc=$2 out code; out=$(printf '%s' "$3" | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" 2>&1); code=$?; if [ "$code" = "$want" ]; then ok; else bad "$desc (exit $code, want $want)" "$out"; fi; }
+fakehook 2 "REST merge with {owner}/{repo} when the gate fails" "$(bash_in 'gh api -X PUT repos/{owner}/{repo}/pulls/7/merge')"
+fakehook 2 "REST merge as a full URL" "$(bash_in 'gh api -X PUT https://api.github.com/repos/o/r/pulls/7/merge')"
+fakehook 2 "REST merge with a query" "$(bash_in 'gh api -X PUT repos/o/r/pulls/7/merge?merge_method=squash')"
+hook 2 "API ref delete as an Enterprise URL" "$(bash_in 'gh api -X DELETE https://ghe.example.com/api/v3/repos/o/r/git/refs/heads/main' "$REPO" author)"
+fakehook 0 "REST read of whether a PR merged" "$(bash_in 'gh api repos/o/r/pulls/7/merge')"
+fakehook 0 "reply that quotes a merge path" "$(bash_in 'gh api repos/o/r/pulls/7/comments/9/replies -f body="see repos/o/r/pulls/7/merge"')"
+good_state
+fakehook 2 "gh pr merge --auto, even when the gate passes" "$(bash_in 'gh pr merge 7 --squash --auto')"
+fakehook 2 "REST auto-merge" "$(bash_in 'gh api -X PUT repos/o/r/pulls/7/ccr/auto_merge -f merge_method=squash')"
+fakehook 2 "reviewer runs gh pr merge" "$(bash_in 'gh pr merge 7 --squash' "$REPO" cold-reviewer)"
+hook 2 "API file write to main with {owner}/{repo}" "$(bash_in 'gh api -X PUT repos/{owner}/{repo}/contents/a.png -F content=@a.b64 -f branch=main' "$REPO" author)"
+hook 2 "API ref delete with {owner}/{repo}" "$(bash_in 'gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/main' "$REPO" author)"
+hook 2 "API protection delete with {owner}/{repo}" "$(bash_in 'gh api -X DELETE repos/{owner}/{repo}/branches/main/protection' "$REPO" author)"
+hook 2 "reviewer approves with {owner}/{repo}" "$(bash_in 'gh api -X POST repos/{owner}/{repo}/pulls/3/reviews -f event=APPROVE' "$REPO" cold-reviewer)"
+hook 2 "a { } group still splits commands" "$(bash_in '{ git push --force origin main; }' "$REPO" author)"
+hook 2 "reviewer posts a review from a heredoc on stdin" "$(bash_in "gh api -X POST repos/o/r/pulls/3/reviews --input - <<'JSON'
+{\"event\": \"COMMENT\", \"body\": \"x\"}
+JSON" "$REPO" cold-reviewer)"
+printf '%s' '{"event": "APPROVE", "body": "x"}' > "$REPO/approve.json"
+hook 2 "reviewer approves from a < redirect" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input - < approve.json' "$REPO" cold-reviewer)"
+hook 2 "reviewer approves from a pipe" "$(bash_in 'cat approve.json | gh api -X POST repos/o/r/pulls/3/reviews --input -' "$REPO" cold-reviewer)"
+rm -f "$REPO/approve.json"
+hook 0 "reviewer writes a review that quotes a deny pattern" "$(bash_in "cat > /tmp/review.json <<'JSON'
+{\"event\": \"COMMENT\", \"body\": \"This skips npm run deploy checks.\"}
+JSON" "$REPO" cold-reviewer)"
+hook 2 "an unquoted heredoc body meets the deny patterns" "$(bash_in "cat > /tmp/review.json <<JSON
+{\"body\": \"skips \\\`npm run deploy\\\` checks\"}
+JSON" "$REPO" cold-reviewer)"
+hook 0 "a backslash-quoted heredoc delimiter" "$(bash_in "cat > /tmp/note.md <<\\END
+npm run deploy is in the notes
+END" "$REPO" author)"
+hook 0 "a heredoc delimiter with a dash" "$(bash_in "cat > /tmp/note.md <<'END-NOTE'
+npm run deploy is in the notes
+END-NOTE" "$REPO" author)"
+hook 2 "a command after a heredoc still meets the deny patterns" "$(bash_in "cat > /tmp/note.md <<'END-NOTE'
+notes
+END-NOTE
+npm run deploy" "$REPO" author)"
+hook 2 "a heredoc piped to bash still meets the deny patterns" "$(bash_in "cat <<'SH' | bash
+npm run deploy
+SH" "$REPO" author)"
+hook 2 "a heredoc written to a script that the command then runs" "$(bash_in "cat > /tmp/d.sh <<'EOF2'
+npm run deploy
+EOF2
+bash /tmp/d.sh" "$REPO" author)"
+hook 2 "a heredoc written to a process substitution" "$(bash_in "cat > >(bash) <<'EOF'
+npm run deploy
+EOF" "$REPO" author)"
+hook 2 "a partly quoted heredoc delimiter" "$(bash_in "cat > /tmp/n.md <<'JS'ON
+notes
+JSON
+npm run deploy" "$REPO" author)"
+hook 2 "a here-string doesn't hide the rest" "$(bash_in "cat > /tmp/x <<< word; npm run deploy" "$REPO" author)"
+hook 2 "reviewer writes and posts its review in one command" "$(bash_in "cat > /tmp/rv-new-$$.json <<'JSON'
+{\"event\": \"COMMENT\"}
+JSON
+gh api -X POST repos/o/r/pulls/3/reviews --input /tmp/rv-new-$$.json" "$REPO" cold-reviewer)"
+hook 2 "GraphQL ref delete at an Enterprise URL" "$(bash_in 'gh api https://ghe.example.com/api/graphql -f query="mutation { deleteRef(input: {refId: \"x\"}) { clientMutationId } }"' "$REPO" author)"
+hook 2 "a heredoc fed to bash still meets the deny patterns" "$(bash_in "bash <<'SH'
+npm run deploy
+SH" "$REPO" author)"
+hook 2 "reviewer approves from a heredoc" "$(bash_in "gh api -X POST repos/o/r/pulls/3/reviews --input - <<'JSON'
+{\"event\": \"APPROVE\", \"body\": \"x\"}
+JSON" "$REPO" cold-reviewer)"
 good_state
 FAKE_GH_LOG=$FAKE/log; export FAKE_GH_LOG; : > "$FAKE_GH_LOG"
 bash_in 'gh pr merge 7 -R other/repo --squash' | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" >/dev/null 2>&1
 if grep -q -- '--repo other/repo' "$FAKE_GH_LOG"; then ok; else bad "merge with -R: the gate checks that repo" "$(cat "$FAKE_GH_LOG")"; fi
+: > "$FAKE_GH_LOG"
+bash_in 'gh pr merge --match-head-commit deadbeef 7 --squash' | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" >/dev/null 2>&1
+if grep -q 'pr view 7' "$FAKE_GH_LOG" && ! grep -q deadbeef "$FAKE_GH_LOG"; then ok; else bad "merge with --match-head-commit first: the gate checks the PR, not the sha" "$(cat "$FAKE_GH_LOG")"; fi
 unset FAKE_GH_LOG
 
 # --- hook wiring: every tool the script checks is in the matcher ------------------------------------

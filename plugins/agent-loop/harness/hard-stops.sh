@@ -222,7 +222,13 @@ split_words() {
         if (c == "\\") { if (i < n) { i++; c2 = substr(text, i, 1); if (c2 != "\n") { w = w c2; inword = 1 } }; continue }
         if (c == "'"'"'" || c == "\"") { q = c; inword = 1; continue }
         if (c == " " || c == "\t") { flush(); continue }
-        if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`" || c == "{" || c == "}") { brk(); continue }
+        # { and } group commands only as words of their own; inside a word,
+        # such as gh api repos/{owner}/{repo}, they are plain characters.
+        if ((c == "{" || c == "}") && !inword) {
+          c2 = substr(text, i + 1, 1)
+          if (i == n || c2 == " " || c2 == "\t" || c2 == "\n" || c2 == ";") { brk(); continue }
+        }
+        if (c == "\n" || c == ";" || c == "&" || c == "|" || c == "(" || c == ")" || c == "`") { brk(); continue }
         if (c == "$" && substr(text, i + 1, 1) == "(") { brk(); i++; continue }
         if (c == ">" || c == "<") {
           flush(); print c
@@ -333,24 +339,206 @@ check_gh() {
     shift 2
     for tok in "$@"; do
       if [ "$skip" = 1 ]; then repo=$tok; skip=0; continue; fi
+      if [ "$skip" = 2 ]; then skip=0; continue; fi
       case "$tok" in
         -R|--repo) skip=1 ;;
         --repo=*) repo=${tok#--repo=} ;;
+        # Flags that take a value, so the value isn't read as the PR.
+        --match-head-commit|-b|--body|-F|--body-file|-t|--subject|-A|--author-email) skip=2 ;;
+        --auto) al_add_reason "Auto-merge skips the merge gate. Merge with gh pr merge <number> once the gate passes." ;;
         -*) ;;
         *) [ "$seen" = 0 ] && { pr=$tok; seen=1; } ;;
       esac
     done
     MERGE_PRS="$MERGE_PRS ${pr:-CURRENT}@${repo:--}"
+    [ "$IS_REVIEWER" = 1 ] && al_add_reason "The cold reviewer only comments (gh pr merge)."
     return 0
   fi
+  if [ "${1:-}" = repo ]; then
+    case "${2:-}" in edit|rename|archive|unarchive|delete)
+      al_add_reason "A change to the repo's own settings (gh repo ${2}). The loop doesn't change those." ;;
+    esac
+  fi
+  case "${1:-}:${2:-}" in
+    secret:set|secret:delete|secret:remove|variable:set|variable:delete|workflow:disable|workflow:enable)
+      al_add_reason "A change to the repo's secrets, variables or workflows (gh $1 $2). The loop doesn't change those." ;;
+  esac
   if [ "${1:-}" = api ]; then
-    pr=$(printf '%s' "$all" | sed -nE 's#.*repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/(merge|ccr/auto_merge).*#\2@\1#p' | head -n 1)
-    [ -n "$pr" ] && MERGE_PRS="$MERGE_PRS $pr"
-    if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
-      al_add_reason "A merge through the GraphQL API, which the merge gate can't check. Merge with gh pr merge <number>."
+    # Branch writes through the API skip the push rules above, so hold them to
+    # the same lines: no ref changes at all, and file writes only to a named
+    # branch that isn't main (the PR media branch, LOOP.md step 6). The
+    # endpoint, method and fields come from gh api's own words, not from text
+    # inside field values. Values gh reads from a file (--input, -F x=@file)
+    # can't be checked here, so the writes that need them are refused, and the
+    # reviewer's files are read for the checks below.
+    local endpoint="" method="" fields=0 input=0 branch="" branch_file=0 query_file=0 files="" events="" next="skip" writes=0 val ftype
+    for tok in "$@"; do
+      if [ -n "$next" ]; then
+        case "$next" in
+          method) method=$tok ;;
+          field|rawfield) val=$tok ;;
+          input) files="$files
+$tok" ;;
+        esac
+        case "$next" in field) ftype=F ;; rawfield) ftype=f ;; *) next=""; continue ;; esac
+        next=""
+      else
+        val="" ftype=""
+        case "$tok" in
+          -X|--method) next=method; continue ;;
+          --method=*) method=${tok#--method=}; continue ;;
+          -X?*) method=${tok#-X}; continue ;;
+          -F|--field) fields=1; next=field; continue ;;
+          -f|--raw-field) fields=1; next=rawfield; continue ;;
+          -F?*) fields=1; ftype=F; val=${tok#-F} ;;
+          -f?*) fields=1; ftype=f; val=${tok#-f} ;;
+          --field=*) fields=1; ftype=F; val=${tok#--field=} ;;
+          --raw-field=*) fields=1; ftype=f; val=${tok#--raw-field=} ;;
+          --input) input=1; next=input; continue ;;
+          --input=*) input=1; files="$files
+${tok#--input=}"; continue ;;
+          -H|--header|-q|--jq|-t|--template|--hostname|--cache|-p|--preview) next=skip; continue ;;
+          -*) continue ;;
+          *) [ -n "$endpoint" ] || endpoint=$tok; continue ;;
+        esac
+      fi
+      # gh reads a file only for -F values that start with @.
+      case "$ftype:${val#*=}" in
+        F:@*)
+          files="$files
+${val#*=@}"
+          case "$val" in branch=*) branch_file=1 ;; query=*) query_file=1 ;; esac ;;
+        *)
+          case "$val" in
+            branch=*) branch=${val#branch=} ;;
+            event=*) events="$events ${val#event=}" ;;
+          esac ;;
+      esac
+    done
+    # Full URLs (github.com or an Enterprise host's /api/v3), a query and a
+    # trailing slash all name the same endpoint.
+    endpoint=$(printf '%s' "$endpoint" | sed -E 's#^https?://[^/]+/##; s#^api/v3/##; s#^/+##; s#[?#].*$##; s#/+$##; s#^api/graphql$#graphql#')
+    branch=${branch#refs/heads/}
+    method=$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')
+    case "$method" in
+      POST|PUT|PATCH|DELETE) writes=1 ;;
+      "") { [ "$fields" = 1 ] || [ "$input" = 1 ]; } && writes=1 ;;
+    esac
+    if [ "$writes" = 1 ]; then
+      # Match on the path after repos/<owner>/<repo>/, since a case pattern's *
+      # also matches /: a media file named hooks-panel.png is not a webhook.
+      local rest="" in_repo=0
+      case "$endpoint" in repos/*/*) in_repo=1; rest=$(printf '%s' "$endpoint" | sed -E 's#^repos/[^/]+/[^/]+/?##') ;; esac
+      # A merge through the REST API goes through the gate; auto-merge never
+      # does, since it merges later on a head the gate didn't check.
+      [ "$in_repo" = 1 ] && case "$rest" in
+        pulls/*/ccr/auto_merge*|pulls/*/auto_merge*)
+          al_add_reason "Auto-merge skips the merge gate. Merge with gh pr merge <number> once the gate passes." ;;
+        pulls/*/merge)
+          pr=$(printf '%s' "$endpoint" | sed -nE 's#^repos/([^/]+/[^/]+)/pulls/([0-9]+)/merge$#\2@\1#p')
+          case "$pr" in *"{"*) pr="${pr%%@*}@-" ;; esac
+          MERGE_PRS="$MERGE_PRS ${pr:-UNKNOWN@-}" ;;
+      esac
+      # Organisation rulesets apply to the repo too.
+      case "$endpoint" in orgs/*/rulesets*)
+        case "$(printf '%s' "$endpoint" | sed -E 's#^orgs/[^/]+/##')" in rulesets*)
+          al_add_reason "A change to branch protection or rulesets. The loop doesn't change those." ;;
+        esac ;;
+      esac
+      if [ "$in_repo" = 1 ]; then
+        case "$rest" in
+          git/refs*|merges|merges\?*|merge-upstream*|branches/*/rename*)
+            al_add_reason "A branch change through the API, which the push rules and merge gate can't check. Use git push, or gh pr merge for a merge." ;;
+          branches/*/protection*|rulesets*)
+            al_add_reason "A change to branch protection or rulesets. The loop doesn't change those." ;;
+          contents/*)
+            case "${rest#contents/}" in .github/*|*/.github/*)
+              al_add_reason "A file write through the API under .github, where a workflow would run with the repo's secrets on any branch. Media goes in a folder named for the task." ;;
+            esac
+            if [ "$input" = 1 ] || [ "$branch_file" = 1 ]; then
+              al_add_reason "A file write through the API whose branch comes from a file, which the hook can't read. Send the fields with -F content=@<file> -f branch=<media branch>."
+            elif [ -z "$branch" ] || [ "$branch" = "$MAIN_BRANCH" ] || [ "$branch" = main ] || [ "$branch" = master ]; then
+              al_add_reason "A file write through the API to ${branch:-the default branch}. Only merges reach $MAIN_BRANCH; name the media branch with -f branch=<name>."
+            fi ;;
+          # The settings around its CI: Actions permissions, environments,
+          # secrets, variables, workflows switched on or off, and webhooks.
+          actions/permissions*|environments*|actions/secrets*|actions/variables*|actions/workflows/*/disable|actions/workflows/*/enable|hooks*)
+            [ "$writes" = 1 ] && al_add_reason "A change to the repo's CI settings ($endpoint). The loop doesn't change those." ;;
+          # Who can reach the repo, and where it lives.
+          collaborators*|keys*|transfer|invitations*)
+            al_add_reason "A change to who can reach the repo, or where it lives ($endpoint). The loop doesn't change those." ;;
+          # The repo's own settings, such as its default branch.
+          "") { [ "$method" = PATCH ] || [ "$method" = DELETE ] || [ -z "$method" ]; } &&
+            al_add_reason "A change to the repo's own settings. The loop doesn't change those." ;;
+        esac
+      fi
     fi
-    if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq 'event[=:"[:space:]]+"?(APPROVE|REQUEST_CHANGES)|/reviews/[0-9]+/events|resolveReviewThread|/resolve([[:space:]]|$)|dismissals'; then
-      al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads."
+    if [ "$endpoint" = graphql ]; then
+      if [ "$input" = 1 ] || [ "$query_file" = 1 ]; then
+        al_add_reason "A GraphQL call whose query comes from a file, which the hook can't read. Send it with -f query='...'."
+      else
+        if printf '%s' "$all" | grep -Eq 'createCommitOnBranch|deleteRef|updateRefs?[^a-zA-Z]|createRef|mergeBranch'; then
+          al_add_reason "A branch change through the GraphQL API, which the push rules can't check. Use git push."
+        fi
+        if printf '%s' "$all" | grep -Eq '(create|update|delete)BranchProtectionRule|(create|update|delete)RepositoryRuleset|updateRepository[^a-zA-Z]|(archive|unarchive)Repository|transferRepository|deleteRepository'; then
+          al_add_reason "A change to branch protection, rulesets or the repo's own settings through the GraphQL API. The loop doesn't change those."
+        fi
+        if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
+          al_add_reason "A merge through the GraphQL API, which the merge gate can't check. Merge with gh pr merge <number>."
+        fi
+        if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq 'resolveReviewThread|dismissPullRequestReview|event:[[:space:]]*(APPROVE|REQUEST_CHANGES)'; then
+          al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads."
+        fi
+      fi
+    fi
+    # Only the cold reviewer posts a verdict, and only a PR review carries one
+    # the merge gate reads: a review through REST, or any GraphQL call.
+    if [ -n "$AGENT_TYPE" ] && [ "$IS_REVIEWER" = 0 ]; then
+      case "$all" in *loop-review:*)
+        case "$endpoint" in
+          graphql|repos/*/pulls/*/reviews|repos/*/pulls/*/reviews/*)
+            al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+        esac ;;
+      esac
+    fi
+    if [ "$IS_REVIEWER" = 1 ] && [ -n "$files" ]; then
+      local f
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        if [ "$f" = - ]; then
+          # Standard input can come from a pipe, a redirect or a heredoc, and
+          # the hook can't tell which one gh reads.
+          al_add_reason "The review comes from standard input, which the hook can't read. Write the JSON to a file in one command, then post it with --input <absolute path> in the next."
+          continue
+        fi
+        case "$f" in
+          /*) ;;
+          *) case "$CMD" in
+               *cd\ *|*pushd\ *) al_add_reason "The review's file $f is a relative path in a command that changes folder, so the hook can't tell which file gh reads. Give its absolute path."; continue ;;
+             esac
+             f="$CWD/$f" ;;
+        esac
+        if [ -f "$f" ] && [ -r "$f" ]; then
+          # A review's JSON names its event; a file that isn't JSON has none.
+          events="$events $(jq -r '.event? // empty' "$f" 2>/dev/null | head -n 1)"
+        else
+          al_add_reason "The review's file $f doesn't exist yet or can't be read, so the hook can't check it. Write the file in one command, then post it with --input <absolute path> in the next."
+        fi
+      done <<EOF2
+$files
+EOF2
+    fi
+    # The reviewer's REST limits come from the endpoint and the event field,
+    # never from text in a comment body.
+    if [ "$IS_REVIEWER" = 1 ]; then
+      case "$endpoint" in
+        */reviews/*/events*|*/dismissals*|*/resolve|*/resolve\?*)
+          al_add_reason "The cold reviewer only comments: no approvals, requested changes or resolved threads." ;;
+      esac
+      case " $(printf '%s' "$events" | tr '[:lower:]' '[:upper:]') " in
+        *" APPROVE "*|*" REQUEST_CHANGES "*)
+          al_add_reason "The cold reviewer only comments: post reviews with event COMMENT." ;;
+      esac
     fi
   fi
   if [ "$IS_REVIEWER" = 1 ] && [ "${1:-}" = pr ]; then
@@ -433,10 +621,13 @@ check_segment() {
     esac
   fi
 
-  # Only the cold reviewer posts a verdict.
+  # Only the cold reviewer posts a verdict. Only a PR review carries one the
+  # merge gate reads, so a tracker write that quotes the marker passes.
   if [ -n "$AGENT_TYPE" ] && [ "$IS_REVIEWER" = 0 ]; then
     case " $* " in *loop-review:*)
-      al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+      case " $* " in *" pr review "*)
+        al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+      esac ;;
     esac
   fi
 
@@ -528,11 +719,33 @@ if [ -n "$CMD" ]; then
   SEG_DIR=$CWD
   check_command "$CMD" 0
 
-  # Deny patterns from GOAL.md run on the whole command text. A pattern that
+  # Deny patterns from GOAL.md run on the whole command text, except the
+  # body of a heredoc that cat writes to a file with a quoted delimiter
+  # (cat > f <<'X', no pipe on the line), which is data such as a review,
+  # not a command. The body is skipped only when nothing follows its closing
+  # delimiter, since a later line could run the file. Any other heredoc,
+  # here-string or a delimiter the hook can't read is checked. A pattern that
   # won't parse blocks, so a typo can't switch a stop off.
+  DENY_TEXT=$(printf '%s\n' "$CMD" | awk '
+    { full = full $0 "\n" }
+    skip != "" { t = $0; sub(/^\t+/, "", t); if (t == skip) { skip = ""; closed = 1 }; next }
+    END { printf "%s", (late ? full : kept) }
+    {
+      if (closed && $0 ~ /[^[:space:]]/) late = 1
+      kept = kept $0 "\n"
+      # Only a quoted delimiter: with a bare one, bash still runs $(...)
+      # and backticks inside the body.
+      # Not a process substitution such as cat > >(bash), and the delimiter
+      # must end at a space or the line end, so a partly quoted one is checked.
+      if ($0 ~ /^[[:space:]]*cat[[:space:]]/ && $0 ~ />/ && $0 !~ /[|;&]/ && $0 !~ /<<</ && $0 !~ /[<>]\(/ &&
+          match($0, /<<-?[[:space:]]*(\047[^\047]+\047|"[^"]+"|\\[A-Za-z0-9_.-]+)/) &&
+          substr($0, RSTART + RLENGTH, 1) ~ /^([[:space:]]|)$/) {
+        d = substr($0, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047\\]/, "", d); skip = d
+      }
+    }')
   while IFS= read -r pat; do
     [ -n "$pat" ] || continue
-    printf '%s' "$CMD" | grep -Eq -- "$pat" 2>/dev/null
+    printf '%s' "$DENY_TEXT" | grep -Eq -- "$pat" 2>/dev/null
     case $? in
       0) al_add_reason "The run's GOAL.md lists this as ask-first (deny: $pat)." ;;
       1) ;;
@@ -573,8 +786,12 @@ if [ -n "$MCP_TOOL" ]; then
       al_add_reason "The cold reviewer only comments: no approvals or requested changes." ;;
     esac
   elif [ -n "$AGENT_TYPE" ]; then
-    case "$MCP_INPUT" in *loop-review:*)
-      al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+    # Only a PR review carries a verdict the merge gate reads. Tracker writes
+    # (a task description sent back whole, which may quote the marker) pass.
+    case "$MCP_TOOL" in *review*|*Review*)
+      case "$MCP_INPUT" in *loop-review:*)
+        al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+      esac ;;
     esac
   fi
 fi

@@ -1,6 +1,6 @@
 # agent-loop
 
-Runs a long goal as a loop. The parent agent takes a goal, asks only for the gaps, breaks it into tracker tasks, and works them to merged PRs: an author subagent per task, a cold adversarial reviewer on every PR, every review comment fixed or handed to a follow-up, then merge, with main watched throughout. Progress lives in the team's tracker (Orca, Linear, Jira, Asana or similar), so a fresh agent can pick up from any point.
+Runs a long goal as a loop. The parent agent takes a goal, asks only for the gaps, breaks it into tracker tasks, and works them to merged PRs: an author subagent per task that is assigned the tracker task and keeps its status and progress current, a cold adversarial reviewer on every PR, every review comment fixed or handed to a follow-up, then merge, with main watched throughout. Progress lives in the team's tracker (Orca, Linear, Jira, Asana or similar), so a fresh agent can pick up from any point.
 
 The procedure is in the skills. The rules a model can get wrong are also enforced by scripts in `harness/`, which the plugin's hooks run before every shell command, file read and write, and merge.
 
@@ -15,6 +15,13 @@ agent-loop/
     agent-loop/SKILL.md
     agent-loop/LOOP.md               how to run the loop
     agent-loop/GOAL.template.md      what a run needs and where each answer comes from
+    agent-loop/DECISIONS.md          the decision: how the loop gets anything from the human
+    agent-loop/trackers/             one guide per tracker, read only for the tool in use
+      orca.md
+      github-issues.md
+      linear.md
+      jira.md
+      asana.md
     cold-review/SKILL.md
     cold-review/REVIEW.md            the cold reviewer's brief
   harness/                           enforcement scripts every tool's hooks call
@@ -30,6 +37,12 @@ agent-loop/
   claude/commands/loop-start.md      Claude Code start command
   templates/ci/loop-review.yml       repo-host check that parses the review verdict
 ```
+
+## Decisions and tracker guides
+
+A **decision** is the loop's one way to get something from you: a choice the goal leaves open, a yes for a risky step, setup only you can do, a check only you can run, a task at a limit. Each is one tracker item assigned to you, holding the question, its options and what each sets off, the loop's recommendation, the work it blocks and what carries on meanwhile. You answer in the item and close it; the loop records the answer, changes the plan to match and unblocks the work. `skills/agent-loop/DECISIONS.md` defines it for any tracker.
+
+How a tracker holds the loop (goal, tasks, decisions, links, statuses, loop state, comments, assignment) differs a lot between tools. `LOOP.md` keeps the conventions generic, and the parent reads one guide from `skills/agent-loop/trackers/` once the settings name the tool, and passes it to each author for its own task writes, so a run on Orca never loads the Jira guide. Each guide marks what was checked against the tool's API and what wasn't.
 
 ## Requirements
 
@@ -54,7 +67,7 @@ Codex runs a plugin's hooks only after you trust them, and Cursor may not load t
 **Claude Code.** Run the parent under `/goal`, so it keeps taking turns until the condition holds:
 
 ```
-claude -p --max-turns 200 "/goal Follow the agent-loop skill's LOOP.md in <repo>. The goal: <a sentence, a doc or a tracker item>. Done when the latest STATUS block, pasted from command output, shows every task for this goal merged (follow-ups included), no task open or in flight, every Done when check on the goal item passing, and main's CI green. Also stop when the STATUS block shows the run waiting on the human."
+claude -p --max-turns 200 "/goal Follow the agent-loop skill's LOOP.md in <repo>. The goal: <a sentence, a doc or a tracker item>. Done when the latest STATUS block, pasted from command output, shows every task for this goal merged or cancelled by a decision (follow-ups included), no task or decision open, nothing in flight, every Done when check on the goal item passing, and main's CI green. Also stop when the STATUS block shows the run waiting on the human."
 ```
 
 In an interactive session, `/agent-loop:loop-start <goal>` starts or resumes the run for one sitting.
@@ -72,12 +85,14 @@ Hooks only bind the agents that load them. The repo host binds everyone, so set 
 - require status checks to pass, including `loop-review` from `templates/ci/loop-review.yml`
 - for a repo where merging deploys, a protected environment with required reviewers
 
+When you upgrade from 0.1.0, copy `templates/ci/loop-review.yml` into the repo again. Its job is now named `loop-review-verdict`, and the merge gate leaves that job out of its CI count; the old `verdict` job counts as CI, so on its own it would meet `require-ci: yes`.
+
 ## What's built
 
 | # | Rule | Built here |
 |---|---|---|
 | 1 | Hard stops on risky commands | `hard-stops.sh`: pushes to main, force-pushes off the loop prefix, branch deletes, credential files, CI and hook settings, the run's own settings, `- deny:` patterns from `GOAL.md` |
-| 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge` (with `-R` respected), `gh api …/pulls/N/merge` and MCP merge tools. GraphQL merge mutations and auto-merge are refused outright. Follow-up tasks and acceptance checks stay with the agent |
+| 2 | Merge gate | `merge-gate.sh`, run by the hook on `gh pr merge` (with `-R` respected), `gh api …/pulls/N/merge` and MCP merge tools. GraphQL merge mutations and auto-merge (`gh pr merge --auto`, the REST auto-merge endpoint and MCP auto-merge tools) are refused outright. The gate reads the PR through GraphQL, so where GraphQL is refused it refuses every merge. Follow-up tasks, acceptance checks and the PR's head branch matching the one recorded on the task stay with the agent |
 | 3 | Parsed review verdict | `review-verdict.sh`, and the CI template for the repo host |
 | 9 | Ask before a merge that deploys | in `merge-gate.sh` |
 | 10 | Reviewer is read-only | Claude Code agent without edit tools, plus the hook on any agent whose type names the cold reviewer |
@@ -107,9 +122,9 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 | 3 | Parsed review verdict | LOOP.md step 7; REVIEW.md: Summary comment | Script | Script | Script | Required check |
 | 4 | Done check, keep going | LOOP.md: Starting a run, When to stop | Stop hook or `/goal` | Stop hook or `/goal` | Stop hook | No |
 | 5 | Turn or budget limit | LOOP.md: Starting a run; GOAL.template.md: Run | Flag + stop hook | Token budget + stop hook | Stop hook | No |
-| 6 | Failure and review-cycle limits | LOOP.md: steps 6, 8, When to stop; GOAL.template.md: Limits | Partial | Unverified | Partial | No |
-| 7 | Parallel task limit | LOOP.md step 5; GOAL.template.md: Limits | Hook | Setting (coarse) | Hook | No |
-| 8 | Model tier and escalation | LOOP.md step 6; GOAL.template.md: Models | Pinned agents + hook | Pinned agents | Pinned agents + hook | No |
+| 6 | Failure and review-cycle limits | LOOP.md: steps 6, 8, When to stop; GOAL.template.md: Limits | Hook (planned) | Unverified | Hook (planned) | No |
+| 7 | Parallel task limit | LOOP.md step 5; GOAL.template.md: Limits | Hook (planned) | Setting (coarse) | Hook (planned) | No |
+| 8 | Model tier and escalation | LOOP.md step 6; GOAL.template.md: Models | Pinned agents (reviewer only so far); hook planned | Pinned agents (none shipped) | Pinned agents (none shipped); hook planned | No |
 | 9 | Ask before a merge that deploys | LOOP.md: When to ask; GOAL.template.md: Repo | Merge gate | Merge gate | Merge gate | Environment approval |
 | 10 | Reviewer is read-only | REVIEW.md: Rules | Agent tools + hook | Unverified | `readonly` agent | Comment-only identity |
 | 11 | Author stays on its own branch, starts no subagents | LOOP.md step 6 | Hook + tool list | Hook; depth unverified | Hook; one nesting level | Partial |
@@ -118,7 +133,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 1. Hard stops on risky commands
 
-**Rule.** Deny, and tell the agent to ask the human, before: force-pushing to main or any branch without the loop's prefix (`--force-with-lease` on the task's own `loop/` branch is fine); running the deploy commands named in `GOAL.md`; reading or writing credential files (`.env*`, keys, `~/.ssh`, cloud and registry credentials); migrating a real database; changing CI config, branch protection, hook or harness settings, or `.loop/settings.md` outside intake; anything under **Ask first** in `GOAL.md` that a command pattern can express.
+**Rule.** Deny, and tell the agent to ask the human, before: force-pushing to main or any branch without the loop's prefix (`--force-with-lease` on the task's own `loop/` branch is fine); changing a branch through `gh api` (REST ref writes, merges, branch renames or GraphQL ref mutations), or writing a file through it without naming a branch other than main, or with the branch or query read from a file the hook can't see (file and branch tools of an MCP server are not covered); running the deploy commands named in `GOAL.md`; reading or writing credential files (`.env*`, keys, `~/.ssh`, cloud and registry credentials); migrating a real database; changing CI config, branch protection or rulesets (by `gh api`), the repo's own settings (`gh api` on the repo or `gh repo edit`), or hook and harness settings; changing `.loop/settings.md` outside intake (the hook can't tell intake from later, so this one is LOOP.md's rule only); anything under **Ask first** in `GOAL.md` that a command pattern can express.
 
 **Script.** `harness/hard-stops.sh`, reading the deny patterns from `<run-dir>/GOAL.md`.
 
@@ -129,12 +144,12 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 2. Merge gate
 
-**Rule.** Merge only when, checked just before the merge: the branch is rebased on current main and CI passed on that commit; main itself is green; the latest review's `loop-review` line exists and shows 0 blocking; every review comment has a reply with a fix commit or a follow-up task ID, and every thread is resolved; each follow-up task named exists in the tracker, linked to this task; the acceptance checks pass. Merge one PR at a time.
+**Rule.** Merge only when, checked just before the merge: the branch is rebased on current main and CI passed on that commit; main itself is green, unless this is the `main-fix` PR and every check failing on main passed on it; the latest review's `loop-review` line exists and shows 0 blocking; every review comment has a reply with a fix commit or a follow-up task ID, and every thread is resolved; each follow-up task named exists in the tracker, linked to this task; the PR's head branch is the one the parent recorded on the task; the acceptance checks pass. The author's status in the tracker counts for none of these. Merge one PR at a time.
 
 **Script.** `harness/merge-gate.sh <pr>`, called by a pre-tool hook matching the merge command (`gh pr merge`) and the repo host's MCP merge tool.
 
 - **Claude Code, Codex, Cursor:** pre-tool hook on shell and MCP calls that runs the script and denies on any failure.
-- **Repo host (strongest):** a ruleset on main requiring status checks to pass (including `loop-review` from rule 3), branches to be up to date, and conversations to be resolved. That covers everything except "each follow-up exists in the tracker" and "acceptance checks pass", which stay in the script or a CI job. With these set, no agent can merge around the gate, hooks or not.
+- **Repo host (strongest):** a ruleset on main requiring status checks to pass (including `loop-review` from rule 3), branches to be up to date, and conversations to be resolved. That covers everything except "each follow-up exists in the tracker", "the head branch is the recorded one" and "acceptance checks pass", which stay with the agent or a CI job. With these set, no agent can merge around the gate, hooks or not.
 
 ### 3. Parsed review verdict
 
@@ -148,7 +163,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 4. Done check, keep going
 
-**Rule.** The parent keeps working until the goal is done or waiting on the human. Done means every task (follow-ups included) merged, none open or in flight, every **Done when** check passing and main green. Every round ends with a STATUS block of raw command output.
+**Rule.** The parent keeps working until the goal is done or waiting on the human. Done means every task (follow-ups included) merged or cancelled by a decision, no task or decision open, nothing in flight, every **Done when** check passing and main green. Every round ends with a STATUS block of raw command output.
 
 **Script.** `harness/loop-status.sh` queries the tracker and repo host itself and exits 0 for done or waiting, non-zero otherwise.
 
@@ -167,9 +182,9 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 6. Failure and review-cycle limits
 
-**Rule.** A task stops and asks the human after 3 failed tries (each with a different approach) or 3 review cycles with blocking findings still open (limits from `GOAL.md`).
+**Rule.** A task stops and asks the human after 3 failed tries or 3 review cycles with blocking findings still open (limits from `GOAL.md`). A failed try is an author approach that failed, an author that died without pushing, or a reviewer that posted no countable review, each recorded in a task comment.
 
-**Script.** `harness/subagent-gate.sh` reads the task's `loop-state` (`tries`, `review_cycle`) from the tracker and refuses to start another author or reviewer past the limit.
+**Script.** `harness/subagent-gate.sh` (planned, not built yet) reads the task's `loop-state` (`tries`, `review_cycle`) from the tracker and the latest verdict from `review-verdict.sh`, and refuses to start another author or reviewer on a task at a limit as LOOP.md's "Limits" defines it: `tries` at the failure limit, or `review_cycle` at its limit with blocking findings on the latest review. An author still answering non-blocking findings is let through. The author owns its task's status and stage, but only the parent writes these two counts, so an author can't reset its own limit. A hook can't tell which agent wrote a tracker field, so that split rests on the brief.
 
 - **Claude Code:** `PreToolUse` on the `Agent` tool runs the gate. Partial: the gate needs to know which task a subagent is for, so the parent must put the task ID in the description, and that's a convention the model has to follow.
 - **Codex:** has `SubagentStart`; whether it can deny isn't documented in what I read.
@@ -178,17 +193,17 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 ### 7. Parallel task limit
 
-**Rule.** At most 3 tasks in flight (from `GOAL.md`).
+**Rule.** At most 3 tasks in flight (from `GOAL.md`), plus the task with the `main-fix` label, which fixes a red main and never waits for a slot.
 
-- **Claude Code:** the subagent gate counts in-progress tasks in the tracker and denies a new author past the limit.
+- **Claude Code:** the subagent gate from rule 6, once built, would count the goal's tasks that have an author `owner` in their loop state and deny a new author past the limit, except on a task with the `main-fix` label. Until then the limit rests on LOOP.md step 5.
 - **Codex:** `agents.max_concurrent_threads_per_session` is a native cap, but it counts every subagent, reviewers included, so set it to cover authors plus reviewers.
-- **Cursor:** `subagentStart` gate, as for Claude Code.
+- **Cursor:** a `subagentStart` gate, as for Claude Code, also planned.
 
 ### 8. Model tier and escalation
 
 **Rule.** Small tasks get the fast tier, large tasks and every review the strong tier. No router model. A fast-tier task moves to the strong tier when CI fails twice or blocking findings remain after its first review cycle.
 
-- **All three agents:** define the authors and the reviewer as subagents with a pinned model (`model` in Claude Code and Cursor agent frontmatter, in Codex's agent TOML). Picking the right agent is then a name, not a model choice.
+- **All three agents:** define the authors and the reviewer as subagents with a pinned model (`model` in Claude Code and Cursor agent frontmatter, in Codex's agent TOML). Picking the right agent is then a name, not a model choice. Only the Claude Code reviewer agent ships so far; author agents for each tier are planned.
 - **Claude Code:** the `Agent` tool input includes `model`, so the subagent gate can check it against the task's size and escalation state. A permission rule like `Agent(model:opus)` can also gate it.
 - **Cursor:** `subagentStart` gate, if its input names the agent (not checked).
 - **Codex:** pinned agents only; a gate on the start is unverified.
@@ -237,10 +252,12 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 These are judgment, or need the model's own reading, so no harness enforces them:
 
 - intake: what to infer, what to ask, batching the questions
+- decisions: when to raise one, whether an answer settles it, and what it changes in the plan
 - decomposing the goal, sizing tasks, the dependency graph
 - how to review and what counts as blocking
 - fixing, handing on or disputing each comment
-- writing tracker state before starting a subagent, and claiming progress only with evidence (the done check and merge gate catch the worst failures of these)
+- assigning a task and writing its loop state before starting its author, and claiming progress only with evidence (the done check and merge gate catch the worst failures of these)
+- an author writing only to its own task and the follow-ups it creates: tracker tools name items too differently for a hook to tell one from another, so this rests on the brief, and on the parent checking what authors wrote against the repo host before every merge
 
 ## Not yet verified
 

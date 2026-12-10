@@ -63,6 +63,8 @@ A plugin with only skills needs just a README, the two manifests and `skills/`.
 
 The shell equivalents are `claude plugin marketplace add` and `claude plugin install`.
 
+A Claude Code session loads its plugins when it starts, and plugins synced to your account arrive at that same moment. So the first session after a plugin is published or updated downloads it but runs without it. Start a fresh session before relying on a new or changed plugin.
+
 **Codex.** Add the catalog, then enable the plugin from Codex's plugin list. Codex runs a plugin's hooks only after you review and trust them, and its docs say plugins with hooks are supported only when installed manually in the Codex desktop app.
 
 ```

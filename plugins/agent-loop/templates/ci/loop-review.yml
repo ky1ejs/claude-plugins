@@ -2,8 +2,10 @@
 # make "loop-review" a required status check on the main branch's ruleset.
 #
 # Sets a "loop-review" commit status on the PR's head commit from the newest
-# <!-- loop-review: {...} --> line in the PR's reviews (REVIEW.md: Summary
-# comment). Plain PR comments never count. Success needs all of:
+# review with a "loop-review:" marker, well formed or not, the same selection
+# as harness/review-verdict.sh. A badly formed marker fails the check rather
+# than falling back to an older verdict. The marker is
+# <!-- loop-review: {...} --> (REVIEW.md: Summary comment). Plain PR comments never count. Success needs all of:
 #   - "ok to merge" with 0 blocking findings;
 #   - the review is on the head commit, or on a commit whose changes against
 #     the base branch are the same (a rebase that changed nothing in the PR);
@@ -37,6 +39,9 @@ concurrency:
 
 jobs:
   verdict:
+    # The merge gate leaves this job and the status it sets out of its count
+    # of CI checks, since neither shows the repo's own CI ran.
+    name: loop-review-verdict
     runs-on: ubuntu-latest
     steps:
       - name: Set the loop-review status
@@ -54,9 +59,9 @@ jobs:
             add // []
             | [ .[]
                 | select($who == "" or .user.login == $who)
+                | select((.body // "") | test("<!--\\s*loop-review\\s*:|(^|\\n)\\s*loop-review\\s*:"))
                 | {t: (.submitted_at // ""), commit: .commit_id,
-                   line: ([(.body // "") | match("<!--\\s*loop-review:\\s*(\\{[^}]*\\})\\s*-->"; "g") | .captures[0].string] | last)}
-                | select(.line != null) ]
+                   line: (([(.body // "") | match("<!--\\s*loop-review:\\s*(\\{[^}]*\\})\\s*-->"; "g") | .captures[0].string] | last) // "")} ]
             | sort_by(.t) | last // empty')
           changes() {
             gh api "repos/$REPO/compare/$base...$1" --jq '[.files[] | {filename, status, d: (.patch // .sha)}] | sort_by(.filename) | tojson'

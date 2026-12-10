@@ -4,12 +4,19 @@
 # The cold reviewer ends its review's body with
 #   <!-- loop-review: {"verdict": "ok to merge", "blocking": 0, "nonblocking": 1} -->
 # (REVIEW.md: Summary comment). This script reads the PR's reviews, never its
-# plain comments, takes the newest review with such a line, and checks:
-#   - its shape. A missing or malformed line is "no verdict": exit 1.
+# plain comments, takes the newest review with a "loop-review:" marker, well
+# formed or not (so a reviewer's badly formed line is still the latest
+# review), and checks:
+#   - its shape. A missing or malformed line is "no verdict": exit 1. For a
+#     malformed line, the message names the review's review_id, so the parent
+#     can still count it (LOOP.md: Limits).
 #   - its author, when GOAL.md names one with "- reviewer-login: <login>".
 #   - that it covers the PR as it is now: "current" is true when the review was
 #     on the head commit, or on a commit whose changes against the base branch
 #     are the same (a rebase that changed nothing in the PR).
+#
+# Output also carries review_id, the ID of the review the verdict came from,
+# which the parent records as counted_review (LOOP.md: Limits).
 #
 # Usage: review-verdict.sh <pr|CURRENT> [repo-dir] [owner/repo]
 # Needs: gh, signed in; jq.
@@ -57,9 +64,9 @@ fi
 latest=$(printf '%s' "$reviews" | jq -c --arg who "$REVIEWER" '
   [ .[]
     | select($who == "" or .user.login == $who)
-    | {t: (.submitted_at // ""), commit: .commit_id, login: .user.login,
-       line: ([(.body // "") | match("<!--\\s*loop-review:\\s*(\\{[^}]*\\})\\s*-->"; "g") | .captures[0].string] | last)}
-    | select(.line != null) ]
+    | select((.body // "") | test("<!--\\s*loop-review\\s*:|(^|\\n)\\s*loop-review\\s*:"))
+    | {t: (.submitted_at // ""), id: .id, commit: .commit_id, login: .user.login,
+       line: (([(.body // "") | match("<!--\\s*loop-review:\\s*(\\{[^}]*\\})\\s*-->"; "g") | .captures[0].string] | last) // "")} ]
   | sort_by(.t) | last // empty')
 
 if [ -z "$latest" ]; then
@@ -77,7 +84,7 @@ if ! verdict=$(printf '%s' "$line" | jq -ce '
       and (.blocking | type == "number" and . >= 0)
       and (.nonblocking | type == "number" and . >= 0))
     | {verdict, blocking, nonblocking}' 2>/dev/null) || [ -z "$verdict" ]; then
-  echo "review-verdict: PR $number's latest loop-review line won't parse: $line" >&2
+  echo "review-verdict: PR $number's latest loop-review line won't parse (review_id $(printf '%s' "$latest" | jq '.id')): $line" >&2
   exit 1
 fi
 
@@ -96,4 +103,5 @@ else
 fi
 
 printf '%s' "$verdict" | jq -c --arg c "$reviewed" --argjson cur "$current" --arg by "$(printf '%s' "$latest" | jq -r '.login')" \
-  '. + {commit: $c, current: $cur, by: $by}'
+  --argjson id "$(printf '%s' "$latest" | jq '.id')" \
+  '. + {commit: $c, current: $cur, by: $by, review_id: $id}'

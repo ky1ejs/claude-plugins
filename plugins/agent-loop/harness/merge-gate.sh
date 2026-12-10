@@ -3,16 +3,24 @@
 #
 #   - the PR isn't a draft
 #   - its branch has every commit on the base branch (rebased on current main)
-#   - every check on its head commit passed, and there is at least one
+#   - every check on its head commit passed, and at least one ran besides the
+#     loop-review status and its job, which only mirror the review
 #     (unless GOAL.md says "- require-ci: no")
-#   - the base branch's latest commit has no failed checks
+#   - the base branch's latest commit has no failed checks, unless the PR is
+#     the fix for a red main: it carries the main-fix label and every check
+#     failing on main has passed on the PR's head, matched by check name
+#     (LOOP.md: Watching main)
 #   - the latest review's loop-review line says "ok to merge" with 0 blocking,
 #     and covers the PR's current changes (review-verdict.sh)
 #   - no review thread is unresolved
 #   - if GOAL.md says "- merging-deploys: yes", it also says "- may-merge-deploys: yes"
 #
-# What it can't see: follow-up tasks in the tracker and the task's acceptance
-# checks. Those stay with the agent (LOOP.md step 9).
+# What it can't see: follow-up tasks in the tracker, the task's acceptance
+# checks, and whether the PR's head branch is the branch the parent recorded
+# in the task's loop state. Those stay with the agent (LOOP.md step 9).
+#
+# Needs gh's GraphQL API (gh pr view and the review-threads query). Where
+# GraphQL is refused, every merge is refused, and the human merges by hand.
 #
 # Usage: merge-gate.sh <pr|CURRENT> [repo-dir] [owner/repo]. Exit 0 to allow,
 # 1 to refuse.
@@ -46,7 +54,7 @@ pr_args=()
 [ "$PR" = CURRENT ] || pr_args+=("$PR")
 [ -z "$REPO_ARG" ] || pr_args+=(--repo "$REPO_ARG")
 
-if ! info=$(gh pr view ${pr_args[@]+"${pr_args[@]}"} --json number,url,isDraft,state,baseRefName,headRefOid,statusCheckRollup 2>&1); then
+if ! info=$(gh pr view ${pr_args[@]+"${pr_args[@]}"} --json number,url,isDraft,state,baseRefName,headRefOid,statusCheckRollup,labels 2>&1); then
   echo "- Couldn't read PR $PR: $info" >&2
   exit 1
 fi
@@ -80,10 +88,19 @@ checks=$(printf '%s' "$info" | jq -r '
     then "\(.context)\t\(.state)"
     else "\(.name)\t\(if .status == "COMPLETED" then .conclusion else .status end)"
     end')
+# The loop-review status and the job that sets it (templates/ci/loop-review.yml)
+# only mirror the review, so they don't count as CI having run.
+ci_checks=$(printf '%s' "$checks" | awk -F'\t' 'NF && $1 != "loop-review" && $1 != "loop-review-verdict"')
+if [ -z "$ci_checks" ] && [ "$require_ci" != no ]; then
+  fail "No CI checks ran on the PR's head commit."
+fi
 if [ -z "$checks" ]; then
-  [ "$require_ci" = no ] || fail "No CI checks ran on the PR's head commit."
+  :
 else
   while IFS="$(printf '\t')" read -r check_name state; do
+    # The job only sets the loop-review status, which is checked here, and
+    # its runs are cancelled as new review events arrive.
+    [ "$check_name" != loop-review-verdict ] || continue
     case "$state" in
       SUCCESS|NEUTRAL|SKIPPED) ;;
       *) fail "Check \"$check_name\" is $state on the PR." ;;
@@ -93,17 +110,37 @@ $checks
 CHECKS_EOF
 fi
 
-# Main itself is green.
-if main_bad=$(api "repos/$repo/commits/$base/check-runs?per_page=100" --jq '
-    [.check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name] | join(", ")' 2>/dev/null); then
-  [ -z "$main_bad" ] || fail "$base is red: $main_bad. Fix main first (LOOP.md: Watching main)."
+# Main itself is green, or this PR is the fix for it: labelled main-fix, with
+# every check and status that fails on main passing on the PR's head. The
+# gate can't see the tracker, so the parent checks the task has the label too
+# (LOOP.md step 9): anyone with access can label a PR.
+main_fix=$(printf '%s' "$info" | jq -r '[(.labels // [])[].name] | index("main-fix") != null')
+passed_on_pr=$(printf '%s' "$checks" | awk -F'\t' '$2 == "SUCCESS" { print $1 }')
+# One name per line: matrix jobs like "test (ubuntu-latest, 20)" hold commas.
+main_bad=""
+# Both lists page, so a failure past the first page still counts.
+if runs=$(api --paginate "repos/$repo/commits/$base/check-runs?per_page=100" --jq '
+    .check_runs[] | select(.status == "completed" and ((.conclusion | IN("success", "neutral", "skipped")) | not)) | .name' 2>/dev/null); then
+  main_bad=$runs
 else
   fail "Couldn't read $base's checks."
 fi
-main_state=$(api "repos/$repo/commits/$base/status" --jq '.state' 2>/dev/null)
-case "$main_state" in
-  failure|error) fail "$base's commit status is $main_state." ;;
-esac
+if statuses=$(api --paginate "repos/$repo/commits/$base/status?per_page=100" --jq '.statuses[] | select(.state == "failure" or .state == "error") | .context' 2>/dev/null); then
+  main_bad=$(printf '%s\n%s\n' "$main_bad" "$statuses" | awk 'NF')
+else
+  fail "Couldn't read $base's commit statuses."
+fi
+join_lines() { awk 'NF { printf "%s%s", (n++ ? ", " : ""), $0 }'; }
+if [ -n "$main_bad" ]; then
+  if [ "$main_fix" = true ]; then
+    not_fixed=$(printf '%s\n' "$main_bad" | while IFS= read -r bad_check; do
+      printf '%s\n' "$passed_on_pr" | grep -qxF -- "$bad_check" || printf '%s\n' "$bad_check"
+    done | join_lines)
+    [ -z "$not_fixed" ] || fail "$base is red, and this main-fix PR hasn't passed: $not_fixed."
+  else
+    fail "$base is red: $(printf '%s\n' "$main_bad" | join_lines). Fix main first (LOOP.md: Watching main)."
+  fi
+fi
 
 # The cold review's verdict.
 if verdict=$("$HARNESS_DIR/review-verdict.sh" "$number" "$DIR" "$repo" 2>&1); then
@@ -119,16 +156,21 @@ else
   fail "$verdict"
 fi
 
-# Every thread resolved.
+# Every thread resolved, across every page of threads: one count per page,
+# summed. A failed or odd page leaves the count empty, so the gate refuses.
 # shellcheck disable=SC2016
-open_threads=$(api graphql -F owner="$owner" -F name="$name" -F number="$number" -f query='
-  query($owner: String!, $name: String!, $number: Int!) {
+pages=$(api graphql --paginate -F owner="$owner" -F name="$name" -F number="$number" -f query='
+  query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
     repository(owner: $owner, name: $name) {
       pullRequest(number: $number) {
-        reviewThreads(first: 100) { nodes { isResolved } }
+        reviewThreads(first: 100, after: $endCursor) {
+          nodes { isResolved }
+          pageInfo { hasNextPage endCursor }
+        }
       }
     }
-  }' --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length' 2>/dev/null)
+  }' --jq '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length' 2>/dev/null) || pages=""
+open_threads=$(printf '%s\n' "$pages" | awk 'NF { if ($0 !~ /^[0-9]+$/) bad = 1; s += $0; n++ } END { if (!bad && n) print s }')
 case "$open_threads" in
   0) ;;
   ''|*[!0-9]*) fail "Couldn't read the PR's review threads." ;;

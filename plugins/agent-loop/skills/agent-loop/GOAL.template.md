@@ -37,16 +37,19 @@ When you write `GOAL.md`, follow each value with its source in square brackets: 
 - Reverts allowed when main breaks. **default:** no, ask
 - Worktree folder and prefix. **default:** beside the main checkout, prefix `loop-`
 - Status commands for the STATUS block: list this goal's tasks, its PRs with check state, and main's latest CI. **infer**
+- PR media: where screenshots, videos and GIFs of visible changes go so they show in the PR. **infer** from how the repo's PRs carry images. **default:** a `loop-media` branch that is never merged, outside the task-branch prefix so the hook refuses force-pushing or deleting it, written through the repo host's API (the hook refuses `gh api` file writes that name no branch or name main, and every `gh api` ref change, merge or rename; an MCP server's file and branch tools are not covered) and shown in the PR description by its full URL
 - Ask first: steps that need the human's yes beyond LOOP.md's defaults, e.g. adding a dependency, changing a public API, schema changes. **confirm** on the first goal
 
 ### Tracker
 
 - Tool, workspace and project. **given**, or **confirm** if the repo's guidance names one
+- Tracker guide: `trackers/<tool>.md` beside LOOP.md, if one matches the tool. **infer** from the tool. Read it before the fields below: it says what each one normally is in that tool. **default:** none, and LOOP.md's fallbacks
 - Label for each goal's items. **default:** the goal's slug
 - Dependency relation type. **infer** from the tool, e.g. blocked by and blocks
-- Status mapping onto ready, blocked, in progress, in review, done. **infer** from the tool's statuses, then **confirm** on the first goal
+- Status mapping onto ready, blocked, in progress, in review, done, and cancelled by a decision. **infer** from the tool's statuses, then **confirm** on the first goal
 - Where loop state goes: custom field names, or the description line. **infer**: custom fields if the project has them
-- Assign question items to: the human's user in the tool. **infer**
+- Who decides: the person decisions are assigned to (DECISIONS.md). **default:** the human who started the run, as their user in the tool
+- Assign tasks to, while an author works them: the agent's user in the tool, such as a bot, app or integration user. **infer** from the tool's members. **default:** if there is none, the `loop-owned` label, with the assignee left alone
 
 ### Models
 
