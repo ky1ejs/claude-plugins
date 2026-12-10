@@ -42,7 +42,7 @@ agent-loop/
 
 A **decision** is the loop's one way to get something from you: a choice the goal leaves open, a yes for a risky step, setup only you can do, a check only you can run, a task at a limit. Each is one tracker item assigned to you, holding the question, its options and what each sets off, the loop's recommendation, the work it blocks and what carries on meanwhile. You answer in the item and close it; the loop records the answer, changes the plan to match and unblocks the work. `skills/agent-loop/DECISIONS.md` defines it for any tracker.
 
-How a tracker holds the loop (goal, tasks, decisions, links, statuses, loop state, comments, assignment) differs a lot between tools. `LOOP.md` keeps the conventions generic, and the parent reads one guide from `skills/agent-loop/trackers/` once the settings name the tool, so a run on Orca never loads the Jira guide. Each guide marks what was checked against the tool's API and what wasn't.
+How a tracker holds the loop (goal, tasks, decisions, links, statuses, loop state, comments, assignment) differs a lot between tools. `LOOP.md` keeps the conventions generic, and the parent reads one guide from `skills/agent-loop/trackers/` once the settings name the tool, and passes it to each author for its own task writes, so a run on Orca never loads the Jira guide. Each guide marks what was checked against the tool's API and what wasn't.
 
 ## Requirements
 

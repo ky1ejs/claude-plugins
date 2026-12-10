@@ -107,7 +107,7 @@ Assignees must be users with access to the repo, and a GitHub App can't be assig
 ## The STATUS block
 
 ```
-gh issue list -R <owner>/<repo> --label <goal-slug> --state all --limit 200 --json number,title,state,stateReason,labels
+gh issue list -R <owner>/<repo> --label <goal-slug> --state all --limit 200 --json number,title,state,stateReason,labels,assignees
 ```
 
 `stateReason` tells a merged task (`COMPLETED`) from a cancelled one (`NOT_PLANNED`). Open decisions are the open issues with `needs-human` and the goal's label. `harness/loop-status.sh` adds the PRs and main's CI.

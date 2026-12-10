@@ -70,7 +70,7 @@ Map onto the team's own states by type, and confirm the names at intake:
 
 Set a state with `issueUpdate(id, input: {stateId})`, using the state IDs from the team's `states`, saved in the settings at intake.
 
-Linear's GitHub integration links a PR whose branch name or title contains the issue's identifier, such as `abc-12`, and can move the issue's state when the PR opens and merges, per team. Put the identifier in every task branch (`loop/<goal>/abc-12`) and read any state it set as a claim: the repo host still wins.
+Linear's GitHub integration links a PR whose branch name or title contains the issue's identifier, such as `abc-12`, and can move the issue's state when the PR opens and merges, per team. Put the identifier in every task branch (`loop/<goal>/abc-12`) and read any state it set as a claim: the repo host still wins. A merge can set an issue to a completed state before the loop's close-out, so reconcile lists done tasks whose stage isn't merged (`LOOP.md` step 5).
 
 ## Loop state
 
