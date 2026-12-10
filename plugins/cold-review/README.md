@@ -40,9 +40,10 @@ cold-review/
 
 | Rule | Fallback in the skills | Enforced by |
 |---|---|---|
-| The reviewer only comments: no edits, commits, pushes, approvals, requested changes, merges or resolved threads | REVIEW.md: Rules | During an agent loop, `agent-loop`'s hard-stop hook, for any agent type containing `cold-review`. The Claude Code agent also has no edit tools. Used alone, nothing but those tools: this plugin ships no hook. |
+| The reviewer only comments: no edits, commits, pushes, approvals, requested changes, merges or resolved threads | REVIEW.md: Rules | During an agent loop, `agent-loop`'s hard-stop hook, for any agent type containing `cold-review`. The hook reads a review's `--input` file before the command runs, so it refuses a post chained, piped, redirected or nested with anything else, and a file that isn't JSON. The Claude Code agent also has no edit tools. Used alone, nothing but those tools: this plugin ships no hook. |
 | The reviewer never sees the author's reasoning | SKILL.md | A fresh subagent's context. Nothing checks what the starting agent passes on. |
 | One review per run, event `COMMENT` | REVIEW.md: steps 7 and 8 | `build-review.sh` writes only `COMMENT`; `agent-loop`'s hook refuses `APPROVE` and `REQUEST_CHANGES` and a review read from standard input. |
+| Only the cold reviewer posts a `loop-review` verdict | REVIEW.md: Summary | During an agent loop, `agent-loop`'s hook refuses one from any other agent, in the command or in a file it posts (`--input`, `-F x=@file`, `--body-file`). |
 
 ## What changed from pr-reviewer
 

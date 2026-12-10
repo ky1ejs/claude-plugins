@@ -22,12 +22,12 @@ The conversation may hold how the change was written, or reasons already accepte
 - the acceptance criteria, if the person gave any, in their words;
 - where the repo's agent guidance is, if there is a checkout;
 - the path of `REVIEW.md`, to follow from start to end;
-- that this is a draft: it builds the review and returns it, and posts nothing;
+- that this is a draft: it builds the review, returns the review file, its contents and the command that posts it, and posts nothing;
 - whether drafts and nits are in scope, if the person said.
 
 Nothing else: not the person's other messages, not your view of the change, not what was decided about it. Where your tool has a `cold-reviewer` agent, use it.
 
-When the draft comes back, show the person the summary and each inline comment with its file, line and label. Post it with the command `build-review.sh` printed once they say yes, then give them the review's URL. One yes is enough: don't ask again before posting.
+When the draft comes back, show the person the summary and each inline comment with its file, line and label. Once they say yes, post it with the command the fresh agent returned, the one `build-review.sh` printed. If it returned none, post with `gh api --hostname <host> -X POST repos/<owner>/<repo>/pulls/<n>/reviews --input <absolute path of the review JSON>`, taking the host from the PR's URL, so an Enterprise PR isn't posted to github.com. Then give them the review's URL. One yes is enough: don't ask again before posting.
 
 If you can't start a fresh agent, say the review won't be cold, then follow `REVIEW.md` yourself.
 

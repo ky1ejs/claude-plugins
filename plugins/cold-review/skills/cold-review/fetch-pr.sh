@@ -49,12 +49,14 @@ command -v gh >/dev/null 2>&1 || die "gh CLI is not installed"
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 command -v awk >/dev/null 2>&1 || die "awk is not installed"
 [[ -f "$AWK_LIB" ]] || die "missing helper: $AWK_LIB"
-gh auth status --hostname "$HOST" >/dev/null 2>&1 || die "gh is not authenticated for $HOST (run 'gh auth login --hostname $HOST')"
 
 api() { gh api --hostname "$HOST" "$@"; }
 
 # --- PR metadata ---
-pr_json=$(api "repos/$OWNER/$REPO/pulls/$NUM") || die "could not fetch PR #$NUM from $OWNER/$REPO"
+# No `gh auth status` check: it can report "not signed in" where a token in
+# the environment works. The first call's failure says enough.
+pr_json=$(api "repos/$OWNER/$REPO/pulls/$NUM") \
+  || die "could not fetch PR #$NUM from $OWNER/$REPO on $HOST. If gh isn't signed in there, run 'gh auth login --hostname $HOST'."
 
 pr_meta=$(echo "$pr_json" | jq \
   --arg host "$HOST" --arg owner "$OWNER" --arg repo "$REPO" '{

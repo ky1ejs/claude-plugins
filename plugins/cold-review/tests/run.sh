@@ -57,6 +57,23 @@ expect "body keeps the verdict line" "$(jq -r .body "$T/review.json" | grep -c '
 expect "posts nothing itself" "$(has '/reviews' "$T/calls.log")" no
 expect "prints the post command" "$(has '^gh api --hostname github.acme-corp.com -X POST repos/acme/relay/pulls/482/reviews --input /' "$T/out")" yes
 
+# Ranges: a start on the same side defaults its side; a start outside the diff
+# or below the end becomes a one-line comment rather than sinking the review.
+cat >"$T/ranges.json" <<'JSON'
+[
+  {"path": "src/notifier.ts", "line": 19, "start_line": 17, "side": "LEFT", "body": "left range"},
+  {"path": "src/notifier.ts", "line": 23, "start_line": 2, "body": "start not in the diff"},
+  {"path": "src/notifier.ts", "line": 23, "start_line": 30, "body": "start below the end"}
+]
+JSON
+expect "builds with ranges" "$(build "$T/ranges.json" "$T/ranges-review.json")" 0
+expect "a LEFT range's start side defaults to LEFT" "$(jq -r '.comments[0].start_side' "$T/ranges-review.json")" LEFT
+expect "a start outside the diff is dropped" "$(jq '.comments[1] | has("start_line")' "$T/ranges-review.json")" false
+expect "a start below the end is dropped" "$(jq '.comments[2] | has("start_line")' "$T/ranges-review.json")" false
+expect "every finding is kept" "$(jq '.comments | length' "$T/ranges-review.json")" 3
+expect "reports the one-line fallbacks" "$(has 'single-line comments' "$T/err")" yes
+build "$T/findings.json" "$T/review.json" "$HEAD_SHA" >/dev/null
+
 # The printed command posts the file as built.
 eval "$(cat "$T/out")" >/dev/null 2>&1
 expect "the printed command posts the review" "$(jq -r .event "$T/posted.json")" COMMENT
@@ -85,7 +102,7 @@ expect "stops without an output file" "$(bash "$BUILD" "$URL" "$T/findings.json"
 expect "stops on a URL that isn't a PR" "$(bash "$BUILD" https://github.acme-corp.com/acme/relay/issues/1 "$T/findings.json" "$T/summary.md" "$T/x.json" >/dev/null 2>&1; echo $?)" 1
 
 # Wrong host fails like an unauthenticated one.
-expect "stops when gh isn't signed in to the host" "$(bash "$BUILD" https://github.com/acme/relay/pull/482 "$T/findings.json" "$T/summary.md" "$T/gh.json" 2>&1 >/dev/null | grep -c 'not authenticated for github.com')" 1
+expect "stops when gh can't reach the host" "$(bash "$BUILD" https://github.com/acme/relay/pull/482 "$T/findings.json" "$T/summary.md" "$T/gh.json" 2>&1 >/dev/null | grep -c "gh auth login --hostname github.com")" 1
 
 echo
 echo "$pass passed, $fail failed"

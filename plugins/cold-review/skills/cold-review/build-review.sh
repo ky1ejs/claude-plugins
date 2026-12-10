@@ -13,6 +13,8 @@ set -euo pipefail
 #         "body": "...", "start_line": 40, "start_side": "RIGHT" }
 #     - side defaults to RIGHT (the new version of the code).
 #     - start_line and start_side are optional, for a multi-line range.
+#       start_side defaults to side. A range whose start is not commentable
+#       on that side, or not above the end, becomes a one-line comment.
 #     - other fields (category, confidence, label) are ignored.
 #   SUMMARY_FILE  : its contents become the review's body.
 #   OUT_FILE      : where the review JSON is written.
@@ -64,7 +66,6 @@ NUM="${BASH_REMATCH[4]}"
 command -v gh >/dev/null 2>&1 || die "gh CLI is not installed"
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 command -v awk >/dev/null 2>&1 || die "awk is not installed"
-gh auth status --hostname "$HOST" >/dev/null 2>&1 || die "gh is not authenticated for $HOST (run 'gh auth login --hostname $HOST')"
 
 api() { gh api --hostname "$HOST" "$@"; }
 
@@ -74,8 +75,10 @@ findings=$(jq -e '[.[] | .side = (.side // "RIGHT") | .line = (.line|tonumber)]'
 
 # Read the head before and after the diff, so the anchors and the pinned commit
 # come from the same version of the PR.
+# No `gh auth status` check: it can report "not signed in" where a token in
+# the environment works. The first call's failure says enough.
 head_sha=$(api "repos/$OWNER/$REPO/pulls/$NUM" --jq '.head.sha') \
-  || die "could not read PR #$NUM"
+  || die "could not read PR #$NUM on $HOST. If gh isn't signed in there, run 'gh auth login --hostname $HOST'."
 if [[ -n "$EXPECTED_SHA" && "$head_sha" != "$EXPECTED_SHA" ]]; then
   die "the PR's head is now $head_sha, not the $EXPECTED_SHA you reviewed. Review the new commits, then build again."
 fi
@@ -96,6 +99,22 @@ valid=$(jq -n --argjson c "$findings" --argjson set "$commentable" \
 dropped=$(jq -n --argjson c "$findings" --argjson set "$commentable" \
   '[ $c[] | . as $x | select(any($set[]; .path==$x.path and .side==$x.side and .line==$x.line) | not) ]')
 
+# A range's start must be commentable too, on the same side, and above the
+# end; otherwise GitHub rejects the whole review. Keep the finding as a
+# single-line comment on its end line instead.
+valid=$(jq --argjson set "$commentable" '[ .[] | . as $x |
+  if .start_line then
+    (.start_line|tonumber) as $s | (.start_side // .side) as $ss |
+    if $ss == .side and $s < .line and any($set[]; .path==$x.path and .side==$ss and .line==$s) then
+      .start_line = $s | .start_side = $ss
+    else . + {range_dropped: true} | del(.start_line, .start_side) end
+  else . end ]' <<<"$valid")
+range_dropped=$(jq '[.[] | select(.range_dropped)]' <<<"$valid")
+if [[ "$(jq 'length' <<<"$range_dropped")" -gt 0 ]]; then
+  echo "Warning: kept these as single-line comments, since their range start isn't commentable:" >&2
+  jq -r '.[] | "  - \(.path):\(.line) [\(.side)]: \(.body[0:80])"' <<<"$range_dropped" >&2
+fi
+
 dropped_count=$(jq 'length' <<<"$dropped")
 valid_count=$(jq 'length' <<<"$valid")
 
@@ -114,7 +133,7 @@ fi
 
 # Only the fields the API accepts.
 comments_payload=$(jq '[.[] | {path, line, side, body}
-  + (if .start_line then {start_line: (.start_line|tonumber), start_side: (.start_side // "RIGHT")} else {} end)]' <<<"$valid")
+  + (if .start_line then {start_line, start_side} else {} end)]' <<<"$valid")
 
 jq -n \
   --arg commit "$head_sha" \

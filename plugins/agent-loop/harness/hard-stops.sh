@@ -371,13 +371,14 @@ check_gh() {
     # inside field values. Values gh reads from a file (--input, -F x=@file)
     # can't be checked here, so the writes that need them are refused, and the
     # reviewer's files are read for the checks below.
-    local endpoint="" method="" fields=0 input=0 branch="" branch_file=0 query_file=0 files="" events="" next="skip" writes=0 val ftype
+    local endpoint="" method="" fields=0 input=0 inputs="" branch="" branch_file=0 query_file=0 files="" events="" next="skip" writes=0 val ftype
     for tok in "$@"; do
       if [ -n "$next" ]; then
         case "$next" in
           method) method=$tok ;;
           field|rawfield) val=$tok ;;
           input) files="$files
+$tok"; inputs="$inputs
 $tok" ;;
         esac
         case "$next" in field) ftype=F ;; rawfield) ftype=f ;; *) next=""; continue ;; esac
@@ -396,6 +397,7 @@ $tok" ;;
           --raw-field=*) fields=1; ftype=f; val=${tok#--raw-field=} ;;
           --input) input=1; next=input; continue ;;
           --input=*) input=1; files="$files
+${tok#--input=}"; inputs="$inputs
 ${tok#--input=}"; continue ;;
           -H|--header|-q|--jq|-t|--template|--hostname|--cache|-p|--preview) next=skip; continue ;;
           -*) continue ;;
@@ -502,9 +504,16 @@ ${val#*=@}"
       esac
     fi
     if [ "$IS_REVIEWER" = 1 ] && [ -n "$files" ]; then
-      local f
+      # The hook reads the file before the command runs. Anything else in the
+      # same command (a chain, a pipe, a redirect, a nested shell) could
+      # rewrite it between the read and the post.
+      if [ "${depth:-0}" != 0 ] || [ "$TOP_SEGMENTS" != 1 ] || case "$all" in *" > "*|*" < "*) true ;; *) false ;; esac; then
+        al_add_reason "Post the review in a command of its own, gh api ... --input <absolute path> with nothing chained, piped, redirected or nested, so the file the hook reads is the file gh posts."
+      fi
+      local f orig
       while IFS= read -r f; do
         [ -n "$f" ] || continue
+        orig=$f
         if [ "$f" = - ]; then
           # Standard input can come from a pipe, a redirect or a heredoc, and
           # the hook can't tell which one gh reads.
@@ -519,7 +528,15 @@ ${val#*=@}"
              f="$CWD/$f" ;;
         esac
         if [ -f "$f" ] && [ -r "$f" ]; then
-          # A review's JSON names its event; a file that isn't JSON has none.
+          # A review's JSON names its event. An --input file the hook can't
+          # parse might still be one GitHub accepts, so it is refused.
+          case "$inputs
+" in
+            *"
+$orig
+"*) jq -e 'type == "object"' "$f" >/dev/null 2>&1 ||
+                  al_add_reason "The review's file $f isn't a JSON object the hook can read, so it can't check the event. Write valid JSON and post it again." ;;
+          esac
           events="$events $(jq -r '.event? // empty' "$f" 2>/dev/null | head -n 1)"
         else
           al_add_reason "The review's file $f doesn't exist yet or can't be read, so the hook can't check it. Write the file in one command, then post it with --input <absolute path> in the next."
@@ -545,11 +562,36 @@ EOF2
     case "${2:-}" in
       merge|close|ready|edit|reopen) al_add_reason "The cold reviewer only comments (gh pr ${2})." ;;
       review)
-        case "$all" in *" --approve "*|*" -a "*|*" --request-changes "*|*" -r "*)
+        case "$all" in *" --approve "*|*" -a "*|*" --request-changes "*|*" -r "*|*" --approve="*|*" --request-changes="*)
           al_add_reason "The cold reviewer only comments: no approvals or requested changes." ;;
         esac
         ;;
     esac
+  fi
+  # Only the cold reviewer posts a verdict, and the command text isn't the only
+  # way a body reaches gh: read the files it posts too (gh api --input or
+  # -F x=@file, gh pr/issue --body-file or -F).
+  if [ -n "$AGENT_TYPE" ] && [ "$IS_REVIEWER" = 0 ]; then
+    local bodies="${files:-}" want=0 b
+    case "${1:-}" in pr|issue) want=1 ;; esac
+    for tok in "$@"; do
+      if [ "$want" = 2 ]; then bodies="$bodies
+$tok"; want=1; continue; fi
+      case "$tok" in
+        --body-file|-F) [ "$want" = 1 ] && want=2 ;;
+        --body-file=*) bodies="$bodies
+${tok#--body-file=}" ;;
+      esac
+    done
+    while IFS= read -r b; do
+      [ -n "$b" ] && [ "$b" != - ] || continue
+      case "$b" in /*) ;; *) b="$CWD/$b" ;; esac
+      if [ -f "$b" ] && [ -r "$b" ] && grep -q 'loop-review:' "$b" 2>/dev/null; then
+        al_add_reason "Only the cold reviewer posts a loop-review verdict ($b holds one)."
+      fi
+    done <<EOF3
+$bodies
+EOF3
   fi
 }
 
@@ -715,8 +757,15 @@ $(split_words "$text")
 WORDS_EOF
 }
 
+# count_segments <command>: how many simple commands it holds at the top level.
+count_segments() {
+  split_words "$1" | awk -v sep="$SEP" '$0 == sep { if (words) n++; words = 0; next } { words = 1 } END { print n + 0 }'
+}
+
+TOP_SEGMENTS=0
 if [ -n "$CMD" ]; then
   SEG_DIR=$CWD
+  TOP_SEGMENTS=$(count_segments "$CMD")
   check_command "$CMD" 0
 
   # Deny patterns from GOAL.md run on the whole command text, except the

@@ -219,7 +219,7 @@ Each rule below must hold even if the model gets it wrong, so it belongs in a ho
 
 **Rule.** The cold reviewer comments only: no commits, approvals, merges or resolved threads. It never sees the author's brief, report or reasoning.
 
-- **Claude Code:** the reviewer agent's `disallowedTools` (in the `cold-review` plugin) removes `Edit` and `Write`, and this plugin's hard-stop hook denies `git push`, `gh pr merge`, approvals and thread resolution when the hook input's `agent_type` is the reviewer. Isolation is native: a subagent starts with a fresh context.
+- **Claude Code:** the reviewer agent's `disallowedTools` (in the `cold-review` plugin) removes `Edit` and `Write`, and this plugin's hard-stop hook denies `git push`, `gh pr merge`, approvals and thread resolution when the hook input's `agent_type` is the reviewer. The hook reads a review's `--input` file before the command runs, so the reviewer must post it in a command of its own, and the file must be JSON. Isolation is native: a subagent starts with a fresh context.
 - **Cursor:** `readonly: true` on the reviewer agent. Whether that blocks shell commands like `gh pr review --approve` isn't documented in what I read, so keep the hook too.
 - **Codex:** unverified whether a custom agent can be made read-only or whether hook input names the agent.
 - **Repo host:** run reviews under a bot identity whose token can comment but not push or merge.
