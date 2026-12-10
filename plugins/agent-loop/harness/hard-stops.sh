@@ -105,19 +105,52 @@ is_new_goal_file() {
   [ "$1" != "$AL_RUN_DIR/GOAL.md" ] && [ ! -e "$1" ]
 }
 
-# reviewer_may_write <abs-path>: /dev/null, or a temp folder outside the repo.
-reviewer_may_write() {
-  local p=$1 top root in_tmp=0
-  [ "$p" = /dev/null ] && return 0
-  case "$p" in /tmp/*|/private/tmp/*|/var/folders/*) in_tmp=1 ;; esac
-  if [ -n "${TMPDIR:-}" ]; then
-    case "$p" in "${TMPDIR%/}"/*) in_tmp=1 ;; esac
+# al_phys <abs-path>: the path with symlinks in the part that exists
+# resolved, so a link in a temp folder can't stand in for a repo path.
+al_phys() {
+  local p=$1 rest="" d t i=0
+  while [ "$p" != / ] && [ ! -e "$p" ] && [ ! -L "$p" ]; do
+    rest="/${p##*/}$rest"
+    p=${p%/*}
+    [ -n "$p" ] || p=/
+  done
+  while [ -L "$p" ] && [ "$i" -lt 20 ]; do
+    t=$(readlink "$p") || break
+    case "$t" in /*) p=$t ;; *) p=${p%/*}/$t ;; esac
+    i=$((i + 1))
+  done
+  if [ -d "$p" ]; then
+    d=$(cd -P "$p" 2>/dev/null && pwd -P) || d=$p
+    printf '%s%s\n' "${d%/}" "$rest"
+  else
+    d=$(cd -P "${p%/*}/" 2>/dev/null && pwd -P) || d=${p%/*}
+    printf '%s/%s%s\n' "${d%/}" "${p##*/}" "$rest"
   fi
-  [ "$in_tmp" = 1 ] || return 1
+}
+
+# reviewer_may_write <abs-path>: /dev/null, or a temp folder outside the
+# repo, both as written and with symlinks resolved.
+reviewer_may_write() {
+  local p=$1 top root phys in_tmp=0 tmpdir="" x
+  [ "$p" = /dev/null ] && return 0
+  [ "$p" = UNKNOWN ] && return 1
+  phys=$(al_phys "$p")
+  [ -n "${TMPDIR:-}" ] && tmpdir=$(al_phys "${TMPDIR%/}")
+  for x in "$p" "$phys"; do
+    in_tmp=0
+    case "$x" in /tmp/*|/private/tmp/*|/var/folders/*|/private/var/folders/*) in_tmp=1 ;; esac
+    if [ -n "${TMPDIR:-}" ]; then
+      case "$x" in "${TMPDIR%/}"/*|"$tmpdir"/*) in_tmp=1 ;; esac
+    fi
+    [ "$in_tmp" = 1 ] || return 1
+  done
   top=$(git -C "$SEG_DIR" rev-parse --show-toplevel 2>/dev/null) || top=""
   for root in "$top" "${COMMON:-}"; do
     [ -n "$root" ] || continue
-    case "$p" in "$root"|"$root"/*) return 1 ;; esac
+    for x in "$root" "$(al_phys "$root")"; do
+      case "$p" in "$x"|"$x"/*) return 1 ;; esac
+      case "$phys" in "$x"|"$x"/*) return 1 ;; esac
+    done
   done
   return 0
 }
@@ -838,7 +871,8 @@ check_segment() {
         # Redirects (already checked above) and their targets are skipped,
         # and so are option values. A -t or --target-directory value (or a
         # shortened --target-directory, which GNU tools accept) is the
-        # target. mv also removes its sources, so all its paths count.
+        # target. mv and ln check every path: mv removes its sources, and a
+        # link to a repo file is a way to write it.
         local targets="" last="" a k nwords=$# vals tdir="" opts=1 skip=0 count=0 dirs=0
         case "$cmd" in
           mkdir) vals=m ;;
@@ -891,18 +925,19 @@ check_segment() {
           fi
           last=$a
           count=$((count + 1))
-          case "$cmd" in cp|ln) ;; install) [ "$dirs" = 1 ] && targets="$targets
+          case "$cmd" in cp) ;; install) [ "$dirs" = 1 ] && targets="$targets
 $a" ;; *) targets="$targets
 $a" ;; esac
         done
         case "$cmd" in
-          mv)
+          mv|ln)
             [ -n "$tdir" ] && targets="$targets
 $tdir"
+            [ "$cmd" = ln ] && [ "$count" = 1 ] && [ -z "$tdir" ] && targets="$targets
+."
             ;;
-          cp|ln|install)
+          cp|install)
             if [ -n "$tdir" ]; then targets=$tdir
-            elif [ "$cmd" = ln ] && [ "$count" = 1 ]; then targets=.
             elif [ "$dirs" = 1 ]; then :
             elif [ "$count" -ge 1 ]; then targets=$last
             fi
