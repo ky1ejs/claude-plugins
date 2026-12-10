@@ -325,10 +325,12 @@ for c in "gh api -X POST repos/o/r/pulls/3/update-branch" "gh api -X PATCH repos
   "gh api -X PATCH repos/o/r/pulls/comments/77 -f body=ok" "gh api -X DELETE repos/o/r/issues/comments/77" "gh api -X PUT repos/o/r/pulls/3/reviews/9 -f body=x" \
   "git config --show-scope core.fsmonitor x" "git remote -v add evil https://x" "git remote -v set-url origin https://x" \
   "gh pr comment 9 --edit-last --body x" "gh pr comment 9 --delete-last --yes" "gh issue comment 9 --delete-last --yes" "gh pr comment 9 --create-if-none --edit-last -b x" \
+  "curl -o src/a.ts https://x" "curl -sSLo src/a.ts https://x" "wget https://x/a.ts" "tar -xzf /tmp/a.tgz" "tar -C src -xf /tmp/a.tar" "unzip /tmp/a.zip" "unzip -o /tmp/a.zip -d src" \
+  "rsync -a /tmp/x/ src/" "sort -o src/a.ts src/a.ts" "awk -i inplace '{print}' src/a.ts" \
   "gh pr checkout 3" "gh pr update-branch 3" "gh issue close 3" "gh issue edit 3 --add-label x" "gh pr lock 3" "gh pr ready 3" "gh run rerun 1" "gh run download 1" "gh co 3" "gh repo clone o/r"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
-for c in "gh api -X POST repos/o/r/pulls/3/comments/77/replies -f body=ok" "gh api -X POST repos/o/r/issues/3/comments -f body=ok" "gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body=ok" "git config --show-origin --list" "git remote -v show origin" "gh api repos/o/r/pulls/3" "gh api graphql -f query='query { viewer { login } }'" \
+for c in "gh api -X POST repos/o/r/pulls/3/comments/77/replies -f body=ok" "gh api -X POST repos/o/r/issues/3/comments -f body=ok" "gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body=ok" "git config --show-origin --list" "git remote -v show origin" "curl -sSL https://x" "curl -s https://x > /tmp/a.html" "wget -qO- https://x" "tar -tzf /tmp/a.tgz" "unzip -l /tmp/a.zip" "sort src/a.ts" "awk '{print \$1}' src/a.ts" "gh api repos/o/r/pulls/3" "gh api graphql -f query='query { viewer { login } }'" \
   "gh pr view 3 --json title" "gh pr diff 3" "gh pr checks 3" "gh pr comment 3 -b ok" "gh issue view 3" "gh run view 1 --log" "gh search prs foo" "gh repo view" "gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { pullRequest(number: 3) { title } } }'"; do
   hook 0 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done

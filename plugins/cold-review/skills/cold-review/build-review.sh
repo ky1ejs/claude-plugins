@@ -70,8 +70,19 @@ command -v awk >/dev/null 2>&1 || die "awk is not installed"
 
 api() { gh api --hostname "$HOST" "$@"; }
 
-# Normalize findings: default side to RIGHT, line to a number.
-findings=$(jq -e '[.[] | .side = (.side // "RIGHT") | .line = (.line|tonumber)]' "$FINDINGS_FILE") \
+# Check the findings' shape first, so GitHub never rejects the whole review
+# for one bad finding: an array of objects, each with a path, a line, a
+# non-empty body and a side (if given) of LEFT or RIGHT in any case.
+jq -e 'type == "array" and all(.[]; type == "object"
+        and (.path | type == "string" and length > 0)
+        and (.line | (type == "number") or (type == "string" and test("^[0-9]+$")))
+        and (.body | type == "string" and length > 0)
+        and ((.side // "RIGHT") | type == "string" and (ascii_upcase == "LEFT" or ascii_upcase == "RIGHT")))' \
+  "$FINDINGS_FILE" >/dev/null 2>&1 \
+  || die "findings must be a JSON array of {path, line, body, side?} with a non-empty body and a side of LEFT or RIGHT"
+# Normalize findings: side upper case and RIGHT by default, line a number.
+findings=$(jq -e '[.[] | .side = ((.side // "RIGHT") | ascii_upcase) | .line = (.line|tonumber)
+                   | if .start_side then .start_side |= ascii_upcase else . end]' "$FINDINGS_FILE") \
   || die "could not parse findings JSON (expected an array of {path,line,side?,body})"
 
 # Read the head before and after the diff, so the anchors and the pinned commit

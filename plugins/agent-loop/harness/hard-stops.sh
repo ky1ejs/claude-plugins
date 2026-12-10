@@ -1137,6 +1137,42 @@ check_segment() {
       ln|link)
         al_add_reason "The cold reviewer only comments. It doesn't make links ($cmd)."
         ;;
+      # Commands that write a file through an option rather than a
+      # redirect: refused in their writing forms, since a redirect to a temp
+      # folder does the same and the hook checks its target.
+      curl|wget|tar|bsdtar|gtar|unzip|rsync|sort|awk|gawk)
+        local wbad="" wa wfirst=${2:-}
+        for wa in "${@:2}"; do
+          case "$cmd:$wa" in
+            curl:-o|curl:-O|curl:--output*|curl:--remote-name*|curl:--create-dirs) wbad=$wa ;;
+            curl:--*) ;;
+            curl:-[!-]*[oO]*) wbad=$wa ;;
+            sort:-o*|sort:--output*|sort:--o) wbad=$wa ;;
+            sort:--*) ;;
+            sort:-[!-]*o*) wbad=$wa ;;
+            awk:*inplace*|gawk:*inplace*) wbad=$wa ;;
+            unzip:-d*|tar:-C*|tar:--directory*|tar:--extract|tar:--get|tar:--create|tar:--append|tar:--update|tar:--cd*) wbad=$wa ;;
+            bsdtar:-C*|bsdtar:--directory*|gtar:-C*|gtar:--directory*) wbad=$wa ;;
+          esac
+          [ -n "$wbad" ] && break
+        done
+        case "$cmd" in
+          wget)
+            # It writes a file unless told to write to standard output.
+            case " ${*:2} " in *" -O - "*|*" -O- "*|*" -qO- "*|*" -qO - "*|*" --output-document=- "*|*" --output-document - "*) ;; *) wbad=${wbad:-wget} ;; esac ;;
+          rsync) wbad=rsync ;;
+          tar|bsdtar|gtar)
+            # Only listing: a first word of -t... or t... with no other mode.
+            case "$wfirst" in
+              --list|-t*|t*) case "${wfirst#-}" in *[xcruA]*) wbad=${wbad:-$wfirst} ;; esac ;;
+              *) wbad=${wbad:-$wfirst} ;;
+            esac ;;
+          unzip)
+            # Only listing or testing.
+            case " ${*:2} " in *" -l "*|*" -Z "*|*" -v "*|*" -t "*|*" -lv "*|*" -tq "*) ;; *) wbad=${wbad:-unzip} ;; esac ;;
+        esac
+        [ -n "$wbad" ] && al_add_reason "The cold reviewer only comments. It doesn't write files with $cmd ($wbad). Send the output to a temp folder with a redirect instead."
+        ;;
       rm|rmdir|unlink|touch|mkdir|shred|cp|mv|install)
         # Redirects (already checked above) and their targets are skipped,
         # and so are option values. A -t or --target-directory value (or a

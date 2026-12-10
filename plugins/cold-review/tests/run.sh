@@ -80,6 +80,12 @@ eval "$(cat "$T/out")" >/dev/null 2>&1
 expect "the printed command posts the review" "$(jq -r .event "$T/posted.json")" COMMENT
 
 # A head that moved since the review.
+echo '{"path": "src/notifier.ts", "line": 23, "body": "x"}' >"$T/obj.json"
+expect "stops on findings that aren't an array" "$(build "$T/obj.json" "$T/obj-review.json")" 1
+echo '[{"path": "src/notifier.ts", "line": 23}]' >"$T/nobody.json"
+expect "stops on a finding with no body" "$(build "$T/nobody.json" "$T/nobody-review.json")" 1
+echo '[{"path": "src/notifier.ts", "line": 23, "side": "right", "body": "**blocking** · x"}]' >"$T/lower.json"
+expect "takes a lower-case side" "$(build "$T/lower.json" "$T/lower-review.json")" 0
 expect "stops with no head commit" "$(bash "$BUILD" "$URL" "$T/findings.json" "$T/summary.md" "$T/nosha.json" >/dev/null 2>&1; echo $?)" 1
 expect "stops when the head moved" "$(build "$T/findings.json" "$T/moved.json" deadbeef)" 1
 expect "writes nothing when the head moved" "$(exists "$T/moved.json")" no
