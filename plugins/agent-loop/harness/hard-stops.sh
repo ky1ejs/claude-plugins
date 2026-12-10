@@ -226,6 +226,8 @@ split_words() {
           continue
         }
         if (c == "\\") { if (i < n) { i++; c2 = substr(text, i, 1); if (c2 != "\n") { w = w c2; inword = 1 } }; continue }
+        # A # that starts a word starts a comment, to the line end.
+        if (c == "#" && !inword) { while (i < n && substr(text, i + 1, 1) != "\n") i++; continue }
         if (c == "$" && substr(text, i + 1, 1) == "'"'"'") { q = "A"; inword = 1; i++; continue }
         if (c == "'"'"'" || c == "\"") { q = c; inword = 1; continue }
         if (c == " " || c == "\t") { flush(); continue }
@@ -653,11 +655,13 @@ check_segment() {
   local depth=$1 cmd i n w prev="" redirect=0 writes=0 git_dir sub
   shift
   # Drop leading assignments. A wrapper (timeout 30 gh ..., nice -n 5 git
-  # push) takes options and values the hook can't all know, so check every
-  # tail of its words that starts with a word that isn't an option: the
-  # wrapped command is one of them. A word with a space in it, or env's -S
-  # value, is a command line of its own.
-  local k
+  # push) takes options and values the hook can't all know, so check each
+  # tail of its words that could be the wrapped command: one after an option
+  # (the option may have taken it as a value), the first one that isn't, and
+  # for timeout, chrt and taskset the word after their own value. A tail that
+  # starts with another wrapper covers the rest. A word with a space in it,
+  # or env's -S value, is a command line of its own.
+  local k after_opt pos
   while [ $# -gt 0 ]; do
     case "$1" in
       -*) break ;;
@@ -668,21 +672,34 @@ check_segment() {
   [ $# -gt 0 ] || return 0
   case "$(basename "$1")" in
     sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas)
+      case "$(basename "$1")" in timeout|chrt|taskset) pos=1 ;; *) pos=0 ;; esac
       shift
+      after_opt=0
       while [ $# -gt 0 ]; do
         case "$1" in
-          --split-string=*) check_command "${1#--split-string=}" $((depth + 1)) ;;
-          -[!-]*S?*) k=${1#-}; check_command "${k#*S}" $((depth + 1)) ;;
-          *" "*|*"	"*) check_command "$1" $((depth + 1)) ;;
-          -*) ;;
-          *) check_segment "$depth" "$@" ;;
+          --split-string=*) check_command "${1#--split-string=}" $((depth + 1)); after_opt=0 ;;
+          -[!-]*S?*) k=${1#-}; check_command "${k#*S}" $((depth + 1)); after_opt=0 ;;
+          *" "*|*"	"*) check_command "$1" $((depth + 1)); after_opt=0 ;;
+          --) after_opt=0 ;;
+          -*=*) after_opt=0 ;;
+          -*) after_opt=1 ;;
+          *)
+            check_segment "$depth" "$@"
+            case "$(basename "$1")" in
+              sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas) return 0 ;;
+            esac
+            if [ "$after_opt" = 0 ]; then
+              [ "$pos" = 1 ] || return 0
+              pos=0
+            fi
+            after_opt=0
+            ;;
         esac
         shift
       done
       return 0
       ;;
   esac
-  [ $# -gt 0 ] || return 0
   cmd=$(basename "$1")
 
   # Words: credentials anywhere, protected paths and run state on writes.
@@ -854,19 +871,25 @@ if [ -n "$CMD" ]; then
   # that won't parse blocks, so a typo can't switch a stop off.
   DENY_TEXT=$(printf '%s\n' "$CMD" | awk '
     # Quote state after the first n characters of str, carried across lines.
-    function scan(str, n,   i, c) {
+    # pc is the last character read, to tell a # that starts a comment (at
+    # a word start) from one inside a word. full is set when str is a whole
+    # line: a backslash at its end joins the next line to this one.
+    function scan(str, n, full,   i, c) {
+      cmt = 0
       for (i = 1; i <= n; i++) {
         c = substr(str, i, 1)
-        if (esc) { esc = 0; continue }
-        if (qs == "\047") { if (c == "\047") qs = ""; continue }
+        if (esc) { esc = 0; pc = c; continue }
+        if (qs == "\047") { if (c == "\047") qs = ""; pc = c; continue }
         if (c == "\\") { esc = 1; continue }
-        if (qs == "A") { if (c == "\047") qs = ""; continue }
-        if (qs == "\"") { if (c == "\"") qs = ""; continue }
-        if (qs == "`") { if (c == "`") qs = ""; continue }
-        if (c == "$" && substr(str, i + 1, 1) == "\047") { qs = "A"; i++; continue }
+        if (qs == "A") { if (c == "\047") qs = ""; pc = c; continue }
+        if (qs == "\"") { if (c == "\"") qs = ""; pc = c; continue }
+        if (qs == "`") { if (c == "`") qs = ""; pc = c; continue }
+        if (c == "#" && (pc == "" || pc ~ /[[:space:];&|()<>]/)) { cmt = 1; break }
+        if (c == "$" && substr(str, i + 1, 1) == "\047") { qs = "A"; i++; pc = "\047"; continue }
         if (c == "\047" || c == "\"" || c == "`") qs = c
+        pc = c
       }
-      esc = 0
+      if (full) { if (esc) esc = 0; else pc = "" }
     }
     { full = full $0 "\n" }
     skip != "" { t = $0; sub(/^\t+/, "", t); if (t == skip) { skip = ""; closed = 1 }; next }
@@ -883,17 +906,19 @@ if [ -n "$CMD" ]; then
           match($0, /<<-?[[:space:]]*(\047[^\047]+\047|"[^"]+"|\\[A-Za-z0-9_.-]+)/) &&
           substr($0, RSTART + RLENGTH, 1) ~ /^([[:space:]]|)$/) {
         start = RSTART; len = RLENGTH
-        scan($0, start - 1)
-        if (qs == "") {
+        scan($0, start - 1, 0)
+        # Not when the << is inside a comment, since then no heredoc starts.
+        if (qs == "" && !cmt) {
           d = substr($0, start, len); sub(/^<<-?[[:space:]]*/, "", d); gsub(/["\047\\]/, "", d); skip = d
           next
         }
-        scan(substr($0, start), length($0) - start + 1)
+        if (!cmt) scan(substr($0, start), length($0) - start + 1, 1)
+        else pc = ""
         heredoc = 1
         next
       }
       if ($0 ~ /<</) heredoc = 1
-      scan($0, length($0))
+      scan($0, length($0), 1)
     }')
   check_command "$DENY_TEXT" 0
 

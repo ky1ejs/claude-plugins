@@ -277,6 +277,27 @@ hook 0 "a quoted heredoc after a closed string" "$(bash_in "echo 'start'
 cat > /tmp/s.md <<'MD'
 Checked that \`gh pr merge\` is refused.
 MD" "$REPO" cold-reviewer)"
+# Round 4: a quote inside a comment opens nothing.
+hook 2 "a quote in a comment doesn't hide a fake heredoc" "$(bash_in "# x'
+echo \"'
+cat > /tmp/f <<'X'
+\"
+gh pr review 3 --approve
+X" "$REPO" cold-reviewer)"
+hook 2 "a quote in a comment doesn't hide the next line" "$(bash_in "# don't forget
+git push origin main" "$REPO" author)"
+hook 2 "a heredoc marker inside a comment starts nothing" "$(bash_in "cat > /tmp/f # <<'X'
+git push origin main
+X" "$REPO" author)"
+hook 2 "a # inside a word isn't a comment" "$(bash_in "echo a#'
+cat > /tmp/f <<'X'
+'
+git push origin main
+X" "$REPO" author)"
+hook 0 "a heredoc after a comment with a quote" "$(bash_in "# write the summary, don't post yet
+cat > /tmp/s.md <<'MD'
+Checked that \`gh pr merge\` is refused.
+MD" "$REPO" cold-reviewer)"
 # Wrappers' long options with separate values, and env's split string.
 hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes behind nice --adjustment" "$(bash_in 'nice --adjustment 5 git push' "$REPO" cold-reviewer)"
@@ -285,6 +306,13 @@ hook 2 "reviewer pushes behind stdbuf --output" "$(bash_in 'stdbuf --output L gi
 hook 2 "reviewer pushes behind env --split-string=" "$(bash_in "env --split-string='git push'" "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes behind env -iS" "$(bash_in "env -iS 'git push'" "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes behind /usr/bin/timeout" "$(bash_in '/usr/bin/timeout 5 git push' "$REPO" cold-reviewer)"
+# Wrapper checks stay quick on long commands and stacked wrappers.
+long=$(printf ' src/file%03d.test.ts' $(seq 1 150))
+start=$(date +%s)
+hook 0 "a long test command behind timeout" "$(bash_in "timeout 600 npx jest$long" "$REPO" cold-reviewer)"
+hook 2 "a push behind twelve env wrappers" "$(bash_in 'env env env env env env env env env env env env git push origin main' "$REPO" author)"
+took=$(( $(date +%s) - start ))
+if [ "$took" -le 20 ]; then ok; else bad "wrapper checks took ${took}s, want 20s or less"; fi
 # The repositories/<id> form of an endpoint.
 hook 2 "author posts a review through repositories/<id>" "$(bash_in "gh api -X POST repositories/123/pulls/3/reviews --input - < $REPO/forged.json" "$REPO" author)"
 rm -f "$REPO/review-bad.json" "$REPO/forged.json" "$REPO/forged.md"
