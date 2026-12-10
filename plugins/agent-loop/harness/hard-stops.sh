@@ -205,7 +205,7 @@ SEP=$(printf '\036')
 # simple commands. Quotes are removed, chains (&& || ; | &), subshells and
 # command substitutions split commands, and > is its own word.
 split_words() {
-  printf '%s' "$1" | awk -v sep="$SEP" '
+  printf '%s' "$1" | awk -v sep="$SEP" -v comments="${SPLIT_COMMENTS:-0}" '
     function flush() { if (inword) { gsub(/\n/, " ", w); print w; w = ""; inword = 0 } }
     function brk() { flush(); print sep }
     { text = text (NR > 1 ? "\n" : "") $0 }
@@ -226,8 +226,9 @@ split_words() {
           continue
         }
         if (c == "\\") { if (i < n) { i++; c2 = substr(text, i, 1); if (c2 != "\n") { w = w c2; inword = 1 } }; continue }
-        # A # that starts a word starts a comment, to the line end.
-        if (c == "#" && !inword) { while (i < n && substr(text, i + 1, 1) != "\n") i++; continue }
+        # A # that starts a word starts a comment, to the line end, in the
+        # pass that reads comments (see SPLIT_COMMENTS).
+        if (comments == 1 && c == "#" && !inword) { while (i < n && substr(text, i + 1, 1) != "\n") i++; continue }
         if (c == "$" && substr(text, i + 1, 1) == "'"'"'") { q = "A"; inword = 1; i++; continue }
         if (c == "'"'"'" || c == "\"") { q = c; inword = 1; continue }
         if (c == " " || c == "\t") { flush(); continue }
@@ -884,7 +885,10 @@ if [ -n "$CMD" ]; then
         if (qs == "A") { if (c == "\047") qs = ""; pc = c; continue }
         if (qs == "\"") { if (c == "\"") qs = ""; pc = c; continue }
         if (qs == "`") { if (c == "`") qs = ""; pc = c; continue }
-        if (c == "#" && (pc == "" || pc ~ /[[:space:];&|()<>]/)) { cmt = 1; break }
+        # Inside (( )) or $(( )), # is a plain character.
+        if (ap > 0) { if (c == "(") ap++; else if (c == ")") ap--; pc = c }
+        else if (c == "(" && substr(str, i + 1, 1) == "(") { ap = 2; i++; pc = "("; continue }
+        if (ap == 0 && c == "#" && (pc == "" || pc ~ /[[:space:];&|()<>]/)) { cmt = 1; break }
         if (c == "$" && substr(str, i + 1, 1) == "\047") { qs = "A"; i++; pc = "\047"; continue }
         if (c == "\047" || c == "\"" || c == "`") qs = c
         pc = c
@@ -920,7 +924,12 @@ if [ -n "$CMD" ]; then
       if ($0 ~ /<</) heredoc = 1
       scan($0, length($0), 1)
     }')
-  check_command "$DENY_TEXT" 0
+  # Two passes: one reads a # that starts a word as a comment, so a quote
+  # in a comment opens nothing; one reads # as a plain character, since
+  # inside backticks or (( )) it isn't always a comment. Either refuses.
+  SPLIT_COMMENTS=1 check_command "$DENY_TEXT" 0
+  SEG_DIR=$CWD
+  SPLIT_COMMENTS=0 check_command "$DENY_TEXT" 0
 
   while IFS= read -r pat; do
     [ -n "$pat" ] || continue
@@ -977,7 +986,7 @@ fi
 
 # --- the merge gate ----------------------------------------------------------------
 
-for item in $MERGE_PRS; do
+for item in $(printf '%s\n' $MERGE_PRS | sort -u); do
   pr=${item%@*}
   repo=${item#*@}
   [ "$repo" = - ] && repo=""

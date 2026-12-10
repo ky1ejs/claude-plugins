@@ -98,6 +98,12 @@ al_settings() {
 }
 
 al_add_reason() {
+  # The same reason once, though more than one check may find it.
+  case "
+$AL_REASONS
+" in *"
+- $1
+"*) return 0 ;; esac
   if [ -z "$AL_REASONS" ]; then
     AL_REASONS="- $1"
   else

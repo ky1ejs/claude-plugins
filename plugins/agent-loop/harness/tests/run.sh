@@ -298,6 +298,16 @@ hook 0 "a heredoc after a comment with a quote" "$(bash_in "# write the summary,
 cat > /tmp/s.md <<'MD'
 Checked that \`gh pr merge\` is refused.
 MD" "$REPO" cold-reviewer)"
+# Round 5: # inside backticks or (( )) isn't a comment to the line end.
+hook 2 "a comment inside backticks hides nothing after them" "$(bash_in 'x=`# note`; git push origin main' "$REPO")"
+hook 2 "a bare # in backticks hides nothing after them" "$(bash_in 'echo `#`; gh pr review 3 --approve' "$REPO" cold-reviewer)"
+hook 2 "a # inside (( )) hides nothing" "$(bash_in '(( 0 #)); git push origin main' "$REPO" author)"
+hook 2 "a # inside \$(( )) hides nothing" "$(bash_in 'echo $(( 0 #)); gh pr review 3 --approve' "$REPO" cold-reviewer)"
+hook 2 "a # inside (( )) doesn't end a quote early for a heredoc" "$(bash_in "(( 0 #)); echo '
+cat > /tmp/f <<'X'
+'
+git push origin main
+X" "$REPO" author)"
 # Wrappers' long options with separate values, and env's split string.
 hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes behind nice --adjustment" "$(bash_in 'nice --adjustment 5 git push' "$REPO" cold-reviewer)"
