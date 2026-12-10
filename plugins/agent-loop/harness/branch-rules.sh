@@ -23,7 +23,13 @@ REPO=""
 BRANCH=""
 CHECKS=""
 PRINT=0
+need_value() {
+  if [ $# -lt 2 ] || [ -z "$2" ]; then echo "branch-rules: $1 needs a value" >&2; exit 3; fi
+}
 while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo|--branch|--check) need_value "$@" ;;
+  esac
   case "$1" in
     --repo) REPO=${2:-}; shift 2 ;;
     --branch) BRANCH=${2:-}; shift 2 ;;
@@ -41,6 +47,10 @@ checks_json() {
 }
 
 if [ "$PRINT" = 1 ]; then
+  if [ -z "$CHECKS" ]; then
+    echo "branch-rules: --print-ruleset needs at least one --check <CI job name>, or main would require no checks" >&2
+    exit 3
+  fi
   jq --argjson c "$(checks_json)" \
     '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) = $c' "$TEMPLATE"
   exit 0
@@ -127,6 +137,9 @@ for id in $(printf '%s' "$RULES" | jq -r '[.[].ruleset_id | select(. != null)] |
   esac
 done
 if prot '.url != null'; then
+  if prot '(.required_pull_request_reviews.bypass_pull_request_allowances // {}) | ((.users // []) + (.teams // []) + (.apps // [])) | length > 0'; then
+    report missing "no one can skip the pull request (branch protection lets some accounts bypass it)"
+  fi
   if prot '.enforce_admins.enabled == true'; then
     report ok "branch protection binds admins"
   else

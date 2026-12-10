@@ -72,6 +72,12 @@ hook 0 "force-with-lease on a loop branch" "$(bash_in 'git push --force-with-lea
 hook 0 "delete a loop branch" "$(bash_in 'git push origin --delete loop/goal/task-0')"
 hook 0 "a word containing push" "$(bash_in 'echo pushing it')"
 hook 0 "fetch main, then push a loop branch" "$(bash_in 'git fetch origin main && git rebase origin/main && git push --force-with-lease origin loop/goal/task-1')"
+hook 2 "--force beside a lease" "$(bash_in 'git push --force-with-lease --force origin loop/goal/task-1')"
+hook 2 "-f beside --force-if-includes" "$(bash_in 'git push -f --force-if-includes origin loop/goal/task-1')"
+hook 0 "create the media branch with a plain push" "$(bash_in 'git push origin 1234abcd:refs/heads/loop-media')"
+hook 2 "force-push the media branch" "$(bash_in 'git push --force-with-lease origin HEAD:loop-media')"
+hook 2 "delete the media branch" "$(bash_in 'git push origin --delete loop-media')"
+hook 2 "delete the media branch with :ref" "$(bash_in 'git push origin :loop-media')"
 hook 2 "push to main" "$(bash_in 'git push origin main')"
 hook 2 "push HEAD:refs/heads/main" "$(bash_in 'git push origin HEAD:refs/heads/main')"
 hook 2 "chained push to main" "$(bash_in 'npm test && git push origin main')"
@@ -170,6 +176,13 @@ done
 hook 2 "GraphQL ruleset change" "$(bash_in 'gh api graphql -f query="mutation { updateRepositoryRuleset(input: {}) { ruleset { id } } }"' "$REPO" author)"
 hook 0 "gh repo view" "$(bash_in 'gh repo view o/r' "$REPO" author)"
 hook 0 "API read of the repo" "$(bash_in 'gh api repos/o/r --jq .default_branch' "$REPO" author)"
+hook 2 "repo settings write with a leading slash" "$(bash_in 'gh api -X PATCH /repos/o/r -f default_branch=x' "$REPO" author)"
+hook 2 "file write to refs/heads/main" "$(bash_in 'gh api -X PUT repos/o/r/contents/a.png -F content=@a.b64 -f branch=refs/heads/main' "$REPO" author)"
+hook 2 "REST ref write on a loop branch" "$(bash_in 'gh api -X PATCH repos/o/r/git/refs/heads/loop/goal/task-1 -f sha=abc -F force=true' "$REPO" author)"
+hook 2 "branch rename through the API" "$(bash_in 'gh api -X POST repos/o/r/branches/loop-media/rename -f new_name=x' "$REPO" author)"
+hook 2 "reviewer moves main with update-ref" "$(bash_in 'git update-ref refs/heads/main HEAD' "$REPO" agent-loop:cold-reviewer)"
+LONG=$(i=0; while [ $i -lt 3000 ]; do printf 'echo a; '; i=$((i + 1)); done; printf 'echo b')
+AL_HOOK_TIME_LIMIT=1 hook 2 "a command too long to check in time is refused" "$(bash_in "$LONG")"
 
 # --- reviews and the verdict marker ----------------------------------------------------------------
 
@@ -496,6 +509,15 @@ cat > "$BR/prot.json" <<'JSON'
 JSON
 out=$(br --check ci); code=$?
 if [ "$code" = 1 ] && [ "$(printf '%s\n' "$out" | grep '^missing:')" = "missing: branch protection binds admins" ]; then ok; else bad "branch-rules: classic protection read, admins not bound (exit $code)" "$out"; fi
+cat > "$BR/prot.json" <<'JSON'
+{"url":"x","required_pull_request_reviews":{"bypass_pull_request_allowances":{"users":[{"login":"bot"}],"teams":[],"apps":[]}},"required_conversation_resolution":{"enabled":true},"allow_force_pushes":{"enabled":false},"allow_deletions":{"enabled":false},"required_status_checks":{"strict":true,"contexts":["ci"]},"enforce_admins":{"enabled":true}}
+JSON
+out=$(br --check ci); code=$?
+if [ "$code" = 1 ] && printf '%s' "$out" | grep -q '^missing: no one can skip the pull request'; then ok; else bad "branch-rules: classic PR bypass allowances are a gap (exit $code)" "$out"; fi
+out=$(br --check 2>&1); code=$?
+if [ "$code" = 3 ]; then ok; else bad "branch-rules: a flag with no value exits 3 (exit $code)" "$out"; fi
+out=$("$HARNESS/branch-rules.sh" --print-ruleset 2>&1); code=$?
+if [ "$code" = 3 ]; then ok; else bad "branch-rules: --print-ruleset with no checks exits 3 (exit $code)" "$out"; fi
 rm -f "$BR/prot.json"
 out=$(BR_DIR=$BR PATH="$BR/bin:$PATH" "$HARNESS/branch-rules.sh" --repo x/y --branch main 2>&1); code=$?
 if [ "$code" = 3 ]; then ok; else bad "branch-rules: rules it can't read exit 3 (exit $code)" "$out"; fi

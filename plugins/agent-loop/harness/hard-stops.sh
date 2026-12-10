@@ -50,6 +50,7 @@ MCP_INPUT=$(al_json '(if (.tool_input | type) == "string" then (.tool_input | tr
 
 BRANCH_PREFIX=$(al_setting branch-prefix "loop/")
 WORKTREE_PREFIX=$(al_setting worktree-prefix "loop-")
+MEDIA_BRANCH=$(al_setting media-branch "loop-media")
 MAIN_BRANCH=$(al_setting main-branch "")
 if [ -z "$MAIN_BRANCH" ]; then
   MAIN_BRANCH=$(git -C "$CWD" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^[^/]*/##')
@@ -93,6 +94,15 @@ is_credential_path() {
   w=$(printf '%s' "$1" | sed -E "s/$ENV_ALLOWED//g")
   printf '%s' "$w" | grep -Eq -- "$CRED_RE" && return 0
   printf '%s' "$1" | grep -Eq -- "$KEYFILE_RE"
+}
+
+# credential_words <words>: the words that name credential files.
+credential_words() {
+  local n
+  for n in $(printf '%s\n' "$1" | sed -E "s/$ENV_ALLOWED//g" | grep -nE -- "$CRED_RE" | cut -d: -f1); do
+    printf '%s\n' "$1" | sed -n "${n}p"
+  done
+  printf '%s\n' "$1" | grep -E -- "$KEYFILE_RE"
 }
 
 # abs_path <path>: an absolute path from CWD, with . and .. folded.
@@ -168,6 +178,20 @@ fi
 
 # --- shell commands -----------------------------------------------------------
 
+# A command that takes too long to check is refused, so the hook's own timeout
+# never lets it through unchecked. AL_HOOK_TIME_LIMIT can lower the 40 seconds,
+# never raise it.
+TIME_LIMIT=40
+case "${AL_HOOK_TIME_LIMIT:-}" in
+  ''|*[!0-9]*) ;;
+  *) [ "${#AL_HOOK_TIME_LIMIT}" -le 2 ] && [ "$AL_HOOK_TIME_LIMIT" -lt 40 ] && TIME_LIMIT=$AL_HOOK_TIME_LIMIT ;;
+esac
+check_time() {
+  if [ "$SECONDS" -ge "$TIME_LIMIT" ]; then
+    al_deny "This command took more than $TIME_LIMIT seconds to check. Split it into shorter commands."
+  fi
+}
+
 # The text the checks read. The body of a heredoc that cat writes to a file is
 # data such as a review, not a command, so it is skipped, but only in one plain
 # shape: the first line is cat > <plain path> <<'X' or cat <<'X' > <plain path>
@@ -218,7 +242,7 @@ in_prefix() { case "$1" in "$BRANCH_PREFIX"?*) return 0 ;; esac; return 1; }
 
 # check_push <segment>: a segment with git and push in it.
 check_push() {
-  local seg=$1 w after=0 skip=0 force=0 lease=0 remote="" refs="" r src dst branch moved=$MOVES
+  local seg=$1 w after=0 skip=0 force=0 lease=0 delete=0 remote="" refs="" r src dst branch moved=$MOVES
   case "$seg" in
     *'$'*|*'*'*|*'~'*|*'{'*)
       al_add_reason "A push whose branch the hard stops can't read (a variable or a pattern). Name the branch: git push origin ${BRANCH_PREFIX}<task>."
@@ -233,10 +257,12 @@ check_push() {
     case "$w" in
       --force-with-lease*|--force-if-includes) lease=1 ;;
       --force) force=1 ;;
+      --delete) delete=1 ;;
       --all|--mirror|--prune) al_add_reason "git push $w pushes more than the loop's branch." ;;
       -o|--push-option|--receive-pack|--exec|--repo) skip=1 ;;
       --*) ;;
-      -*) case "$w" in *f*) force=1 ;; esac ;;
+      -*) case "$w" in *f*) force=1 ;; esac
+          case "$w" in *d*) delete=1 ;; esac ;;
       *) if [ -z "$remote" ]; then remote=$w; else refs="$refs $w"; fi ;;
     esac
   done
@@ -255,14 +281,19 @@ check_push() {
         dst=$(current_branch) ;;
     esac
     branch=${dst#refs/heads/}
-    if [ "$branch" = "$MAIN_BRANCH" ]; then
+    if [ "$branch" = "$MEDIA_BRANCH" ]; then
+      if [ "$delete" = 1 ] || [ -z "$src" ] || [ "$force" = 1 ] || [ "$lease" = 1 ]; then
+        al_add_reason "Only a plain push to $MEDIA_BRANCH: it is shared, so no force-push or delete."
+      fi
+    elif [ "$branch" = "$MAIN_BRANCH" ]; then
       al_add_reason "Push to $MAIN_BRANCH. Merge through a PR."
     elif ! in_prefix "$branch"; then
       al_add_reason "Push to ${branch:-an unknown branch}, outside the loop's ${BRANCH_PREFIX} branches."
     fi
   done
-  if [ "$force" = 1 ] && [ "$lease" = 0 ]; then
-    al_add_reason "Force-push without --force-with-lease."
+  # --force, -f or a + refspec overrides a lease given beside it.
+  if [ "$force" = 1 ]; then
+    al_add_reason "Force-push without a lease. Use --force-with-lease alone."
   fi
 }
 
@@ -302,7 +333,7 @@ gh_api_parts() {
       -f*|-F*|--field=*|--raw-field=*|--input=*) input=1 ;;
       -H|--header|-q|--jq|-t|--template|-p|--preview|--hostname|--cache) skip=1 ;;
       -*) ;;
-      *) [ -z "$API_ENDPOINT" ] && API_ENDPOINT=${w%%\?*} ;;
+      *) if [ -z "$API_ENDPOINT" ]; then API_ENDPOINT=${w%%\?*}; API_ENDPOINT=${API_ENDPOINT#/}; fi ;;
     esac
   done
   if [ -n "$method" ] && [ "$method" != "?" ]; then API_METHOD=$method
@@ -383,7 +414,11 @@ check_gh_api() {
     al_add_reason "Repo settings, rules, keys and collaborators are the human's ($API_METHOD $ep)."
     return
   fi
-  if printf '%s\n' "$ep" | grep -Eq "(heads|branches)/$MAIN_BRANCH(/|\$)" || has_word "branch=$MAIN_BRANCH" "$(words "$seg")"; then
+  case "$ep" in
+    */git/refs|*/git/refs/*|*/branches/*/rename)
+      al_add_reason "Branch changes through the API are the human's ($API_METHOD $ep). Push the branch with git."; return ;;
+  esac
+  if printf '%s\n' "$ep" | grep -Eq "(heads|branches)/$MAIN_BRANCH(/|\$)" || has_word "branch=(refs/heads/)?$MAIN_BRANCH" "$(words "$seg")"; then
     al_add_reason "A write to $MAIN_BRANCH through the API. Merge through a PR."
     return
   fi
@@ -429,16 +464,28 @@ check_gh_api() {
 # command is refused.
 WRITE_WORDS_RE='rm|rmdir|mv|cp|tee|truncate|ln|chmod|chown|install|dd|unlink|rsync|patch|sed|awk|perl|ruby|node|python[0-9.]*|find|checkout|restore|apply'
 # git subcommands the cold reviewer may not run in the loop's repo.
-REVIEWER_GIT_RE='commit|merge|rebase|reset|revert|cherry-pick|tag|am|apply|stash|push|switch|checkout|restore|rm|mv|clean'
+REVIEWER_GIT_RE='commit|merge|rebase|reset|revert|cherry-pick|tag|am|apply|stash|push|switch|checkout|restore|rm|mv|clean|update-ref|symbolic-ref'
 
 check_segment() {
   local seg=$1 ws w sub="" skip=0 after=0 protected=0 holds=0
+  check_time
   ws=$(words "$seg")
-  for w in $ws; do
-    is_credential_path "$w" && al_add_reason "Credential file: $w."
+  # One grep per rule for the whole segment, so a long command stays fast.
+  while IFS= read -r w; do
+    [ -n "$w" ] && al_add_reason "Credential file: $w."
+  done <<CRED_EOF
+$(credential_words "$ws")
+CRED_EOF
+  # Only a word that names a protected file, or ends like the run's GOAL.md or
+  # marker, can be one once resolved.
+  for w in $(printf '%s\n' "$ws" | grep -E -- "$PROTECTED_RE|GOAL\.md\$|active\$"); do
     is_protected_path "$w" && protected=1
-    case "$w" in -*|*=*) ;; *) holds_run_state "$w" && holds=1 ;; esac
   done
+  if has_word 'rm|rmdir|mv|unlink|find' "$ws"; then
+    for w in $ws; do
+      case "$w" in -*|*=*) ;; *) holds_run_state "$w" && holds=1 ;; esac
+    done
+  fi
   [ "$protected" = 1 ] && PROTECTED_MENTION=1
   if [ "$holds" = 1 ] && { has_word 'rm|rmdir|mv|unlink' "$ws" || { has_word find "$ws" && has_word '-delete|-exec|-execdir' "$ws"; }; }; then
     al_add_reason "Removing or moving the loop run's state."
@@ -544,6 +591,8 @@ if [ -n "$MCP_TOOL" ]; then
 fi
 
 # --- the merge gate ----------------------------------------------------------------
+
+check_time
 
 for item in $(printf '%s' "$MERGE_PRS" | tr ' ' '\n' | sort -u); do
   pr=${item%@*}

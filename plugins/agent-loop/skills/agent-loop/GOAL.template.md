@@ -37,7 +37,7 @@ When you write `GOAL.md`, follow each value with its source in square brackets: 
 - Reverts allowed when main breaks. **default:** no, ask
 - Worktree folder and prefix. **default:** beside the main checkout, prefix `loop-`
 - Status commands for the STATUS block: list this goal's tasks, its PRs with check state, and main's latest CI. **infer**
-- PR media: where screenshots, videos and GIFs of visible changes go so they show in the PR. **infer** from how the repo's PRs carry images. **default:** a `loop-media` branch that is never merged, outside the task-branch prefix so the hook refuses force-pushing or deleting it, written through the repo host's API (the hook refuses `gh api` file writes that name no branch or name main, and every `gh api` ref change, merge or rename; an MCP server's file and branch tools are not covered) and shown in the PR description by its full URL
+- PR media: where screenshots, videos and GIFs of visible changes go so they show in the PR. **infer** from how the repo's PRs carry images. **default:** a `loop-media` branch that is never merged, which the hook lets the loop push to only plainly, never force-push or delete, written through the repo host's API (the hook refuses `gh api` file writes that name no branch or name main, and every `gh api` ref change, merge or rename; an MCP server's file and branch tools rest on the host's rules) and shown in the PR description by its full URL
 - Ask first: steps that need the human's yes beyond LOOP.md's defaults, e.g. adding a dependency, changing a public API, schema changes. **confirm** on the first goal
 
 ### Tracker
@@ -79,6 +79,7 @@ The harness scripts read these lines, so write them exactly in this form: a list
 
 - `- main-branch: main`. **infer** from git
 - `- branch-prefix: loop/` and `- worktree-prefix: loop-`. **default**, or the repo's prefix
+- `- media-branch: loop-media`, the PR media branch, which the hook lets the loop create with a plain push. **default**
 - `- deny: <extended regex>`, one line per deploy command and per ask-first step a command pattern can express, e.g. ``- deny: `npm run deploy` [inferred: package.json]``. **confirm**
 - `- merging-deploys: no` or `yes`. Anything but `no` counts as yes. **confirm**
 - `- may-merge-deploys: yes` only if the human said the loop may merge when merging deploys. **given**

@@ -20,4 +20,4 @@ CI runs the version check, `scripts/validate.sh`, shellcheck and the harness tes
 
 ## Reviewing a harness change
 
-`plugins/agent-loop/harness/hard-stops.sh` is a best-effort text matcher, not a sandbox. The repo host's rules on main are the guard. A command that gets past the hook is non-blocking unless it would reach main or a credential with the host's rules in place, or it breaks a case the tests already cover. Record the rest as follow-ups.
+`plugins/agent-loop/harness/hard-stops.sh` is a best-effort text matcher, not a sandbox. The repo host's rules on main are the guard. A command that gets past the hook is non-blocking unless it would reach main or a credential with the host's rules in place, or it breaks a case the tests on the PR's own branch cover. Record the rest as follow-ups.
