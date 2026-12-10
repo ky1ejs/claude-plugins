@@ -245,6 +245,10 @@ if [ "$code" = 1 ] && printf '%s' "$out" | grep -q 'review_id 104'; then ok; els
 good_state; jq '. + [{"id":105,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 0}"}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
 out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1); code=$?
 if [ "$code" = 1 ] && printf '%s' "$out" | grep -q 'review_id 105'; then ok; else bad "review-verdict: a badly wrapped marker is the latest review (exit $code)" "$out"; fi
+# A later review that only mentions loop-review, with no marker, doesn't replace the verdict.
+good_state; jq '. + [{"id":106,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"The loop-review verdict above is right."}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
+out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
+if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 102 ]; then ok; else bad "review-verdict: a plain mention of loop-review isn't a review verdict" "$out"; fi
 # A verdict in a plain comment doesn't count: the gate reads reviews only.
 good_state; echo '[]' > "$FAKE/reviews.json"; jq '. + {comments:[{body:"<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 0} -->"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "verdict only in a comment"
 # A review on an older commit counts only if the PR's changes are the same.

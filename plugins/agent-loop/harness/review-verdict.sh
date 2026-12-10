@@ -4,8 +4,9 @@
 # The cold reviewer ends its review's body with
 #   <!-- loop-review: {"verdict": "ok to merge", "blocking": 0, "nonblocking": 1} -->
 # (REVIEW.md: Summary comment). This script reads the PR's reviews, never its
-# plain comments, takes the newest review that mentions loop-review at all
-# (so a reviewer's badly formed line is still the latest review), and checks:
+# plain comments, takes the newest review with a "loop-review:" marker, well
+# formed or not (so a reviewer's badly formed line is still the latest
+# review), and checks:
 #   - its shape. A missing or malformed line is "no verdict": exit 1. For a
 #     malformed line, the message names the review's review_id, so the parent
 #     can still count it (LOOP.md: Limits).
@@ -63,7 +64,7 @@ fi
 latest=$(printf '%s' "$reviews" | jq -c --arg who "$REVIEWER" '
   [ .[]
     | select($who == "" or .user.login == $who)
-    | select((.body // "") | test("loop-review"))
+    | select((.body // "") | test("loop-review\\s*:"))
     | {t: (.submitted_at // ""), id: .id, commit: .commit_id, login: .user.login,
        line: (([(.body // "") | match("<!--\\s*loop-review:\\s*(\\{[^}]*\\})\\s*-->"; "g") | .captures[0].string] | last) // "")} ]
   | sort_by(.t) | last // empty')
