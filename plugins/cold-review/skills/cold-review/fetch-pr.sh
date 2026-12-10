@@ -22,7 +22,7 @@ set -euo pipefail
 #   }
 #
 # The annotatedDiff exists so the reviewer can anchor comments to exact line
-# numbers. Only lines shown in the diff are commentable on GitHub — post-review.sh
+# numbers. Only lines shown in the diff are commentable on GitHub — build-review.sh
 # enforces that, but reading the right number up front avoids dropped comments.
 #
 # Requires: gh (authenticated), jq, awk

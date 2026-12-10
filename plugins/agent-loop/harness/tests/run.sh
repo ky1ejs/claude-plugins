@@ -336,6 +336,30 @@ cat > /tmp/s.md <<'MD'
 Checked that \`gh pr merge\` is refused.
 MD
 " "$REPO" cold-reviewer)"
+# Round 7: only a space or a tab is a gap, as in bash, so a control character
+# can't move where the hook thinks the heredoc ends.
+for cc in '\v' '\f' '\r'; do
+  c=$(printf "$cc")
+  hook 2 "a $cc before the delimiter hides no push" "$(bash_in "cat > /tmp/f <<${c}'X'
+${c}X
+git push origin main
+X" "$REPO" author)"
+  hook 2 "a $cc before the delimiter hides no approval" "$(bash_in "cat > /tmp/f <<${c}'X'
+${c}X
+gh pr review 3 --approve
+X" "$REPO" cold-reviewer)"
+  hook 2 "a $cc before the delimiter hides no admin merge" "$(bash_in "cat > /tmp/f <<${c}'X'
+${c}X
+gh pr merge 3 --admin
+X" "$REPO" author)"
+done
+hook 2 "a tab-indented delimiter ends a <<- heredoc before a push" "$(bash_in "cat > /tmp/f <<-'X'
+$(printf '\t')X
+git push origin main
+X" "$REPO" author)"
+hook 0 "a tab-indented delimiter ends a <<- heredoc" "$(bash_in "cat > /tmp/s.md <<-'MD'
+Checked that \`gh pr merge\` is refused.
+$(printf '\t')MD" "$REPO" cold-reviewer)"
 # Wrappers' long options with separate values, and env's split string.
 hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes behind nice --adjustment" "$(bash_in 'nice --adjustment 5 git push' "$REPO" cold-reviewer)"

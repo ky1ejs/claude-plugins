@@ -872,17 +872,19 @@ if [ -n "$CMD" ]; then
   # line is cat > <plain path> <<'X' (or <<"X" or <<\X) and nothing else,
   # and nothing but blank lines follows the closing delimiter, since a later
   # line could run the file. Any other heredoc is checked whole. A pattern
-  # that won't parse blocks, so a typo can't switch a stop off.
+  # that won't parse blocks, so a typo can't switch a stop off. Only a space
+  # or a tab counts as a gap, as in bash, and only <<- strips leading tabs, so
+  # a control character can't move the hook's idea of the delimiter.
   DENY_TEXT=$(printf '%s\n' "$CMD" | awk '
     { full = full $0 "\n" }
-    state == 1 { t = $0; sub(/^\t+/, "", t); if (t == skip) state = 2; next }
-    state == 2 { if ($0 ~ /[^[:space:]]/) late = 1; next }
-    state == 0 && $0 !~ /[^[:space:]]/ { next }
+    state == 1 { t = $0; if (dash) sub(/^\t+/, "", t); if (t == skip) state = 2; next }
+    state == 2 { if ($0 ~ /[^ \t]/) late = 1; next }
+    state == 0 && $0 !~ /[^ \t]/ { next }
     state == 0 {
       first = $0
-      if (match($0, /^[[:space:]]*cat[[:space:]]*>[[:space:]]*[A-Za-z0-9_.\/~+-]+[[:space:]]*<<-?[[:space:]]*(\047[A-Za-z0-9_.-]+\047|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)[[:space:]]*$/)) {
-        d = $0; sub(/^.*<<-?[[:space:]]*/, "", d); sub(/[[:space:]]*$/, "", d); gsub(/["\047\\]/, "", d)
-        skip = d; state = 1; next
+      if (match($0, /^[ \t]*cat[ \t]*>[ \t]*[A-Za-z0-9_.\/~+-]+[ \t]*<<-?[ \t]*(\047[A-Za-z0-9_.-]+\047|"[A-Za-z0-9_.-]+"|\\[A-Za-z0-9_.-]+)[ \t]*$/)) {
+        d = $0; sub(/^.*<<-?[ \t]*/, "", d); sub(/[ \t]*$/, "", d); gsub(/["\047\\]/, "", d)
+        dash = ($0 ~ /<<-/); skip = d; state = 1; next
       }
       state = 3
     }
