@@ -98,7 +98,9 @@ CHECKS_EOF
 fi
 
 # Main itself is green, or this PR is the fix for it: labelled main-fix, with
-# every check and status that fails on main passing on the PR's head.
+# every check and status that fails on main passing on the PR's head. The
+# gate can't see the tracker, so the parent checks the task has the label too
+# (LOOP.md step 9): anyone with access can label a PR.
 main_fix=$(printf '%s' "$info" | jq -r '[(.labels // [])[].name] | index("main-fix") != null')
 passed_on_pr=$(printf '%s' "$checks" | awk -F'\t' '$2 == "SUCCESS" { print $1 }')
 # One name per line: matrix jobs like "test (ubuntu-latest, 20)" hold commas.

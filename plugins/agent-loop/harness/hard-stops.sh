@@ -349,33 +349,51 @@ check_gh() {
   if [ "${1:-}" = api ]; then
     pr=$(printf '%s' "$all" | sed -nE 's#.*repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/(merge|ccr/auto_merge).*#\2@\1#p' | head -n 1)
     [ -n "$pr" ] && MERGE_PRS="$MERGE_PRS $pr"
-    # Branch writes through the REST API skip the push rules above, so hold
-    # them to the same lines: no ref changes at all, and file writes only to a
-    # named branch that isn't main (the PR media branch, LOOP.md step 6). The
-    # endpoint and method come from gh api's own words, not from field values.
-    local endpoint="" method="" fields=0 input=0 branch="" next="skip" writes=0
+    # Branch writes through the API skip the push rules above, so hold them to
+    # the same lines: no ref changes at all, and file writes only to a named
+    # branch that isn't main (the PR media branch, LOOP.md step 6). The
+    # endpoint, method and fields come from gh api's own words, not from text
+    # inside field values. Values gh reads from a file (--input, -F x=@file)
+    # can't be checked here, so the writes that need them are refused, and the
+    # reviewer's files are read for the checks below.
+    local endpoint="" method="" fields=0 input=0 branch="" branch_file=0 query_file=0 files="" next="skip" writes=0 val
     for tok in "$@"; do
       if [ -n "$next" ]; then
         case "$next" in
           method) method=$tok ;;
-          field) case "$tok" in branch=*) branch=${tok#branch=} ;; esac ;;
+          field) val=$tok ;;
+          input) files="$files
+$tok" ;;
         esac
-        next=""; continue
+        [ "$next" = field ] || { next=""; continue; }
+        next=""
+      else
+        val=""
+        case "$tok" in
+          -X|--method) next=method; continue ;;
+          --method=*) method=${tok#--method=}; continue ;;
+          -X?*) method=${tok#-X}; continue ;;
+          -f|-F|--field|--raw-field) fields=1; next=field; continue ;;
+          -f?*|-F?*) fields=1; val=${tok#-?} ;;
+          --field=*|--raw-field=*) fields=1; val=${tok#*=} ;;
+          --input) input=1; next=input; continue ;;
+          --input=*) input=1; files="$files
+${tok#--input=}"; continue ;;
+          -H|--header|-q|--jq|-t|--template|--hostname|--cache|-p|--preview) next=skip; continue ;;
+          -*) continue ;;
+          *) [ -n "$endpoint" ] || endpoint=$tok; continue ;;
+        esac
       fi
-      case "$tok" in
-        -X|--method) next=method ;;
-        --method=*) method=${tok#--method=} ;;
-        -X?*) method=${tok#-X} ;;
-        -f|-F|--field|--raw-field) fields=1; next=field ;;
-        -f?*|-F?*) fields=1; case "${tok#-?}" in branch=*) branch=${tok#-?branch=} ;; esac ;;
-        --field=*|--raw-field=*) fields=1; case "${tok#*=}" in branch=*) branch=${tok#*=branch=} ;; esac ;;
-        --input) input=1; next=skip ;;
-        --input=*) input=1 ;;
-        -H|--header|-q|--jq|-t|--template|--hostname|--cache|-p|--preview) next=skip ;;
-        -*) ;;
-        *) [ -n "$endpoint" ] || endpoint=$tok ;;
+      case "$val" in
+        branch=@*) branch_file=1 ;;
+        branch=*) branch=${val#branch=} ;;
       esac
+      case "$val" in query=@*) query_file=1 ;; esac
+      case "$val" in *=@*) files="$files
+${val#*=@}" ;; esac
     done
+    endpoint=${endpoint#/}
+    branch=${branch#refs/heads/}
     method=$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')
     case "$method" in
       POST|PUT|PATCH|DELETE) writes=1 ;;
@@ -383,18 +401,36 @@ check_gh() {
     esac
     if [ "$writes" = 1 ]; then
       case "$endpoint" in
-        *repos/*/git/refs*)
-          al_add_reason "A branch change through the API, which the push rules can't check. Use git push." ;;
-        *repos/*/contents/*)
-          if [ "$input" = 1 ]; then
-            al_add_reason "A file write through the API with --input, whose branch the hook can't read. Send the fields with -F content=@<file> -f branch=<media branch>."
+        repos/*/git/refs*|repos/*/merges|repos/*/merges\?*|repos/*/merge-upstream*|repos/*/branches/*/rename*)
+          al_add_reason "A branch change through the API, which the push rules and merge gate can't check. Use git push, or gh pr merge for a merge." ;;
+        repos/*/contents/*)
+          if [ "$input" = 1 ] || [ "$branch_file" = 1 ]; then
+            al_add_reason "A file write through the API whose branch comes from a file, which the hook can't read. Send the fields with -F content=@<file> -f branch=<media branch>."
           elif [ -z "$branch" ] || [ "$branch" = "$MAIN_BRANCH" ] || [ "$branch" = main ] || [ "$branch" = master ]; then
             al_add_reason "A file write through the API to ${branch:-the default branch}. Only merges reach $MAIN_BRANCH; name the media branch with -f branch=<name>."
           fi ;;
       esac
     fi
-    if [ "$endpoint" = graphql ] && printf '%s' "$all" | grep -Eq 'createCommitOnBranch|deleteRef|updateRefs?[^a-zA-Z]|createRef'; then
-      al_add_reason "A branch change through the GraphQL API, which the push rules can't check. Use git push."
+    if [ "$endpoint" = graphql ]; then
+      if [ "$input" = 1 ] || [ "$query_file" = 1 ]; then
+        al_add_reason "A GraphQL call whose query comes from a file, which the hook can't read. Send it with -f query='...'."
+      elif printf '%s' "$all" | grep -Eq 'createCommitOnBranch|deleteRef|updateRefs?[^a-zA-Z]|createRef|mergeBranch'; then
+        al_add_reason "A branch change through the GraphQL API, which the push rules can't check. Use git push."
+      fi
+    fi
+    if [ "$IS_REVIEWER" = 1 ] && [ -n "$files" ]; then
+      local f
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        case "$f" in /*) ;; *) f="$CWD/$f" ;; esac
+        if [ -f "$f" ] && [ -r "$f" ]; then
+          all="$all $(head -c 1048576 "$f" | tr '\n' ' ')"
+        else
+          al_add_reason "The review's file $f can't be read from $CWD, so the hook can't check it. Give its absolute path."
+        fi
+      done <<EOF2
+$files
+EOF2
     fi
     if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
       al_add_reason "A merge through the GraphQL API, which the merge gate can't check. Merge with gh pr merge <number>."
