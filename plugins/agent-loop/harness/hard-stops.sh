@@ -680,7 +680,7 @@ check_segment() {
   while [ $# -gt 0 ]; do
     case "$1" in
       # Keywords that start a command in a loop or an if: if, then, do...
-      if|then|else|elif|do|while|until|!) shift ;;
+      if|then|else|elif|do|while|until|!|coproc) shift ;;
       -*) break ;;
       *=*) shift ;;
       *) break ;;
@@ -688,7 +688,7 @@ check_segment() {
   done
   [ $# -gt 0 ] || return 0
   case "$(basename "$1")" in
-    sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas|flock|watch)
+    sudo|command|builtin|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas|flock|watch)
       wrap=$(basename "$1")
       case "$wrap" in timeout|chrt|taskset|flock) pos=1 ;; *) pos=0 ;; esac
       shift
@@ -706,7 +706,7 @@ check_segment() {
           *)
             check_segment "$depth" "$@"
             case "$(basename "$1")" in
-              sudo|command|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas|flock|watch) return 0 ;;
+              sudo|command|builtin|exec|env|nohup|time|nice|xargs|timeout|stdbuf|ionice|setsid|chrt|taskset|caffeinate|unbuffer|doas|flock|watch) return 0 ;;
             esac
             if [ "$after_opt" = 0 ]; then
               [ "$pos" = 1 ] || return 0

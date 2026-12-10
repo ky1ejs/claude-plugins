@@ -379,6 +379,8 @@ hook 2 "a push inside an if" "$(bash_in "if true; then git push origin main; fi"
 hook 2 "an admin merge inside a for loop" "$(bash_in "for p in 3; do gh pr merge \$p --admin; done" "$REPO" author)"
 hook 2 "reviewer approves inside a for loop" "$(bash_in "for p in 3; do gh pr review \$p --approve; done" "$REPO" cold-reviewer)"
 hook 2 "a push after !" "$(bash_in "! git push origin main" "$REPO" author)"
+hook 2 "a push behind coproc" "$(bash_in "coproc git push origin main" "$REPO" author)"
+hook 2 "a push behind builtin command" "$(bash_in "builtin command git push origin main" "$REPO" author)"
 hook 2 "a push in a while condition" "$(bash_in "while git push origin main; do break; done" "$REPO" author)"
 # Wrappers' long options with separate values, and env's split string.
 hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"

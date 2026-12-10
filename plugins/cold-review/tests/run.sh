@@ -131,7 +131,10 @@ expect "fetch-pr.sh reads a large PR" "$(GH_FIXTURE_DIR="$BIG" bash "$SKILL/fetc
 ODD="$T/odd"; G="$T/oddrepo"
 mkdir -p "$ODD" "$G"
 cp "$GH_FIXTURE_DIR/pr.json" "$ODD/pr.json"
+# Run git with no global or system config, so a setting such as
+# core.quotePath or diff.mnemonicPrefix can't change the fixture.
 (
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   cd "$G" && git init -q . && git config user.email t@t && git config user.name t
   printf 'one\ntwo\n' >"my file.txt"; printf 'a\n' >"café.txt"
   printf 'select 1;\n-- old note\nselect 2;\n' >q.sql; printf 'x\n' >z.txt
