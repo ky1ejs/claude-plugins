@@ -848,9 +848,25 @@ check_segment() {
   case "$cmd" in
     rm|rmdir|unlink|mv|cp|ln|tee|truncate|chmod|chown|install|dd|touch|patch|shred) writes=1 ;;
     sed|perl)
-      # -i, alone or in a group (-pi, -ni), or --in-place edits files.
-      for w in "$@"; do
-        case "$w" in --in-place*) writes=1 ;; --*) ;; -*i*) writes=1 ;; esac
+      # -i, alone or in a group (-pi, -ni), or --in-place edits files. In
+      # a group, a letter that takes a value (perl -Mstrict, sed -e) takes
+      # the rest of the word, so an i after it is part of the value.
+      local pv g ch
+      case "$cmd" in perl) pv=MmIeElx0CdDV ;; *) pv=efl ;; esac
+      for w in "${@:2}"; do
+        case "$w" in
+          --in-place*) writes=1 ;;
+          --*|-) ;;
+          -*)
+            g=${w#-}
+            while [ -n "$g" ]; do
+              ch=${g:0:1}
+              g=${g:1}
+              [ "$ch" = i ] && { writes=1; break; }
+              case "$pv" in *"$ch"*) break ;; esac
+            done
+            ;;
+        esac
       done
       ;;
   esac
@@ -908,7 +924,7 @@ check_segment() {
         # shortened --target-directory, which GNU tools accept) is the
         # target. mv and ln check every path: mv removes its sources, and a
         # link to a repo file is a way to write it.
-        local targets="" last="" a k nwords=$# vals tdir="" opts=1 skip=0 count=0 dirs=0 links=0
+        local targets="" last="" a k nwords=$# vals tdir="" opts=1 skip=0 count=0 dirs=0 links=0 paths="" nodef=0 deref=0
         case "$cmd" in
           mkdir) vals=m ;;
           touch) vals=drt ;;
@@ -938,7 +954,11 @@ check_segment() {
                 continue
                 ;;
               --*)
-                case "$cmd:$a" in cp:--li*|cp:--sy*) links=1 ;; esac
+                case "$cmd:$a" in
+                  cp:--li*|cp:--sy*) links=1 ;;
+                  cp:--no-d*|cp:--a*|cp:--rec*) nodef=1 ;;
+                  cp:--der*) deref=1 ;;
+                esac
                 continue
                 ;;
               -?*)
@@ -949,7 +969,11 @@ check_segment() {
                   ch=${g:0:1}
                   g=${g:1}
                   [ "$cmd" = install ] && [ "$ch" = d ] && dirs=1
-                  case "$cmd:$ch" in cp:l|cp:s) links=1 ;; esac
+                  case "$cmd:$ch" in
+                    cp:l|cp:s) links=1 ;;
+                    cp:P|cp:d|cp:a|cp:r|cp:R) nodef=1 ;;
+                    cp:L) deref=1 ;;
+                  esac
                   case "$vals" in *"$ch"*) ;; *) continue ;; esac
                   if [ -n "$g" ]; then
                     [ "$ch" = t ] && tdir=$g
@@ -964,6 +988,8 @@ check_segment() {
           fi
           last=$a
           count=$((count + 1))
+          paths="$paths
+$a"
           case "$cmd" in cp) ;; install) [ "$dirs" = 1 ] && targets="$targets
 $a" ;; *) targets="$targets
 $a" ;; esac
@@ -983,6 +1009,23 @@ $tdir"
             ;;
         esac
         [ "$links" = 1 ] && al_add_reason "The cold reviewer only comments. It doesn't make links (cp)."
+        # cp -P, -d, -a or -r copies a symlink as a link, and mv moves one.
+        # The hook checks a command before it runs, so it can't follow a link
+        # the command itself puts in place. So no source may be or hold one.
+        if { [ "$cmd" = cp ] && [ "$nodef" = 1 ] && [ "$deref" = 0 ]; } || [ "$cmd" = mv ]; then
+          local n2=0 src sp
+          while IFS= read -r src; do
+            [ -n "$src" ] || continue
+            n2=$((n2 + 1))
+            [ -z "$tdir" ] && [ "$n2" = "$count" ] && continue
+            sp=$(al_join "$src" "$SEG_DIR")
+            if [ "$sp" = UNKNOWN ] || [ -L "$sp" ] || { [ -d "$sp" ] && [ -n "$(find "$sp" -type l -print -quit 2>/dev/null)" ]; }; then
+              al_add_reason "The cold reviewer only comments. It doesn't copy or move links ($src)."
+            fi
+          done <<SOURCES_EOF
+$paths
+SOURCES_EOF
+        fi
         while IFS= read -r a; do
           [ -n "$a" ] || continue
           reviewer_may_write "$(al_join "$a" "$SEG_DIR")" || al_add_reason "The cold reviewer only comments. It doesn't change $a ($cmd)."
