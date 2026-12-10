@@ -72,6 +72,8 @@ Hooks only bind the agents that load them. The repo host binds everyone, so set 
 - require status checks to pass, including `loop-review` from `templates/ci/loop-review.yml`
 - for a repo where merging deploys, a protected environment with required reviewers
 
+When you upgrade from 0.1.0, copy `templates/ci/loop-review.yml` into the repo again. Its job is now named `loop-review-verdict`, and the merge gate leaves that job out of its CI count; the old `verdict` job counts as CI, so on its own it would meet `require-ci: yes`.
+
 ## What's built
 
 | # | Rule | Built here |

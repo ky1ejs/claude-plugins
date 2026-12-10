@@ -98,6 +98,9 @@ if [ -z "$checks" ]; then
   :
 else
   while IFS="$(printf '\t')" read -r check_name state; do
+    # The job only sets the loop-review status, which is checked here, and
+    # its runs are cancelled as new review events arrive.
+    [ "$check_name" != loop-review-verdict ] || continue
     case "$state" in
       SUCCESS|NEUTRAL|SKIPPED) ;;
       *) fail "Check \"$check_name\" is $state on the PR." ;;
