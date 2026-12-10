@@ -458,6 +458,7 @@ ${val#event=@}" ;;
         pulls/*/ccr/auto_merge*|pulls/*/auto_merge*)
           al_add_reason "Auto-merge skips the merge gate. Merge with gh pr merge <number> once the gate passes." ;;
         pulls/*/merge)
+          [ "$IS_REVIEWER" = 1 ] && al_add_reason "The cold reviewer only comments (a merge through the API)."
           pr=$(printf '%s' "$endpoint" | sed -nE 's#^repos/([^/]+/[^/]+)/pulls/([0-9]+)/merge$#\2@\1#p')
           case "$pr" in *"{"*) pr="${pr%%@*}@-" ;; esac
           MERGE_PRS="$MERGE_PRS ${pr:-UNKNOWN@-}" ;;
@@ -684,7 +685,7 @@ check_segment() {
       while [ $# -gt 0 ]; do
         case "$1" in
           --split-string=*) check_command "${1#--split-string=}" $((depth + 1)); after_opt=0 ;;
-          -[!-]*S?*) k=${1#-}; check_command "${k#*S}" $((depth + 1)); after_opt=0 ;;
+          -S?*|-[!-]*S?*) k=${1#-}; check_command "${k#*S}" $((depth + 1)); after_opt=0 ;;
           *" "*|*"	"*) check_command "$1" $((depth + 1)); after_opt=0 ;;
           --) after_opt=0 ;;
           -*=*) after_opt=0 ;;

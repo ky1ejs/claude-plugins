@@ -360,6 +360,10 @@ X" "$REPO" author)"
 hook 0 "a tab-indented delimiter ends a <<- heredoc" "$(bash_in "cat > /tmp/s.md <<-'MD'
 Checked that \`gh pr merge\` is refused.
 $(printf '\t')MD" "$REPO" cold-reviewer)"
+# Round 8: env -S with its value attached, and a reviewer's REST merge.
+hook 2 "env -S with an attached push" "$(bash_in "env -S'git push origin main'" "$REPO" author)"
+hook 2 "env -S with an attached admin merge" "$(bash_in "env -S'gh pr merge 3 --admin'" "$REPO" author)"
+hook 2 "reviewer approves behind env -S attached" "$(bash_in "env -S'gh pr review 3 --approve'" "$REPO" cold-reviewer)"
 # Wrappers' long options with separate values, and env's split string.
 hook 2 "reviewer pushes behind sudo --user" "$(bash_in 'sudo --user root git push' "$REPO" cold-reviewer)"
 hook 2 "reviewer pushes behind nice --adjustment" "$(bash_in 'nice --adjustment 5 git push' "$REPO" cold-reviewer)"
@@ -549,6 +553,8 @@ printf -- '- may-merge-deploys: yes [answered]\n' >> "$RUN/GOAL.md"; gate 0 "mer
 good_state
 out=$(bash_in 'gh pr merge 7 --squash' | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" 2>&1); code=$?
 if [ "$code" = 0 ]; then ok; else bad "hook: merge allowed when gate passes (exit $code)" "$out"; fi
+out=$(bash_in 'gh api -X PUT repos/o/r/pulls/7/merge' "$REPO" cold-reviewer | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" 2>&1); code=$?
+if [ "$code" = 2 ]; then ok; else bad "hook: reviewer's REST merge refused though the gate passes (exit $code)" "$out"; fi
 echo 1 > "$FAKE/threads"
 out=$(bash_in 'gh pr merge 7 --squash' | PATH="$FAKE/bin:$PATH" "$HARNESS/hard-stops.sh" 2>&1); code=$?
 if [ "$code" = 2 ]; then ok; else bad "hook: merge refused when gate fails (exit $code)" "$out"; fi
