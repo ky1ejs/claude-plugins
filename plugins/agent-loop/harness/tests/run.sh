@@ -160,7 +160,12 @@ hook 2 "reviewer writes a file via the shell" "$(bash_in 'echo x > src/a.ts' "$R
 hook 0 "reviewer writes to /tmp" "$(bash_in 'git diff main > /tmp/diff.txt' "$REPO" cold-reviewer)"
 hook 2 "reviewer commits" "$(bash_in 'git commit -am x' "$REPO" cold-reviewer)"
 hook 0 "reviewer posts its verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" cold-reviewer)"
-hook 2 "author posts a verdict" "$(bash_in 'gh pr comment 3 -b "<!-- loop-review: {} -->"' "$REPO" author)"
+hook 2 "author posts a verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" author)"
+hook 2 "author posts a verdict through the API" "$(bash_in 'gh api repos/o/r/pulls/3/reviews -f event=COMMENT -f body="<!-- loop-review: {} -->"' "$REPO" author)"
+hook 0 "author edits its tracker issue that quotes the verdict marker" "$(bash_in 'gh issue edit 5 --body "The reviewer ends with <!-- loop-review: {} -->"' "$REPO" author)"
+for f in abc-12/hooks-panel.png abc-12/rulesets.png abc-12/environments.gif abc-12/git/refs.png abc-12/pulls/3/merge.png; do
+  hook 0 "author uploads media named $f" "$(bash_in "gh api -X PUT repos/o/r/contents/$f -f message=x -F content=@/tmp/a.b64 -f branch=loop-media" "$REPO" author)"
+done
 hook 0 "author edits" "$(file_in Edit "$REPO/src/a.ts" author)"
 for c in "gh secret set TOKEN -b x" "gh variable delete X" "gh workflow disable ci.yml" "gh api -X PUT repos/o/r/actions/permissions -F enabled=false" \
   "gh api -X PUT repos/o/r/environments/prod -f wait_timer=0" "gh api -X PUT repos/o/r/actions/workflows/ci.yml/disable"; do

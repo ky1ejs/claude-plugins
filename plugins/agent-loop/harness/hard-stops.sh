@@ -423,41 +423,44 @@ ${val#*=@}"
       "") { [ "$fields" = 1 ] || [ "$input" = 1 ]; } && writes=1 ;;
     esac
     if [ "$writes" = 1 ]; then
+      # Match on the path after repos/<owner>/<repo>/, since a case pattern's *
+      # also matches /: a media file named hooks-panel.png is not a webhook.
+      local rest="" in_repo=0
+      case "$endpoint" in repos/*/*) in_repo=1; rest=$(printf '%s' "$endpoint" | sed -E 's#^repos/[^/]+/[^/]+/?##') ;; esac
       # A merge through the REST API goes through the gate; auto-merge never
       # does, since it merges later on a head the gate didn't check.
-      case "$endpoint" in
-        repos/*/pulls/*/ccr/auto_merge*|repos/*/pulls/*/auto_merge*)
+      [ "$in_repo" = 1 ] && case "$rest" in
+        pulls/*/ccr/auto_merge*|pulls/*/auto_merge*)
           al_add_reason "Auto-merge skips the merge gate. Merge with gh pr merge <number> once the gate passes." ;;
-        repos/*/pulls/*/merge)
+        pulls/*/merge)
           pr=$(printf '%s' "$endpoint" | sed -nE 's#^repos/([^/]+/[^/]+)/pulls/([0-9]+)/merge$#\2@\1#p')
           case "$pr" in *"{"*) pr="${pr%%@*}@-" ;; esac
           MERGE_PRS="$MERGE_PRS ${pr:-UNKNOWN@-}" ;;
       esac
-      case "$endpoint" in
-        repos/*/git/refs*|repos/*/merges|repos/*/merges\?*|repos/*/merge-upstream*|repos/*/branches/*/rename*)
-          al_add_reason "A branch change through the API, which the push rules and merge gate can't check. Use git push, or gh pr merge for a merge." ;;
-        repos/*/branches/*/protection*|repos/*/rulesets*)
-          al_add_reason "A change to branch protection or rulesets. The loop doesn't change those." ;;
-        repos/*/contents/*)
-          case "${endpoint#repos/*/*/contents/}" in .github/*|*/.github/*)
-            al_add_reason "A file write through the API under .github, where a workflow would run with the repo's secrets on any branch. Media goes in a folder named for the task." ;;
-          esac
-          if [ "$input" = 1 ] || [ "$branch_file" = 1 ]; then
-            al_add_reason "A file write through the API whose branch comes from a file, which the hook can't read. Send the fields with -F content=@<file> -f branch=<media branch>."
-          elif [ -z "$branch" ] || [ "$branch" = "$MAIN_BRANCH" ] || [ "$branch" = main ] || [ "$branch" = master ]; then
-            al_add_reason "A file write through the API to ${branch:-the default branch}. Only merges reach $MAIN_BRANCH; name the media branch with -f branch=<name>."
-          fi ;;
-      esac
-      # The repo's own settings, such as its default branch: repos/<owner>/<repo>,
-      # and the settings around its CI: Actions permissions, environments,
-      # secrets, variables, workflows switched on or off, and webhooks.
-      case "$endpoint" in
-        repos/*/*/actions/permissions*|repos/*/*/environments*|repos/*/*/actions/secrets*|repos/*/*/actions/variables*|repos/*/*/actions/workflows/*/disable|repos/*/*/actions/workflows/*/enable|repos/*/*/hooks*)
-          [ "$writes" = 1 ] && al_add_reason "A change to the repo's CI settings ($endpoint). The loop doesn't change those." ;;
-        repos/*/*/*) ;;
-        repos/*/*) [ "$method" = PATCH ] || [ "$method" = DELETE ] || [ -z "$method" ] &&
-          al_add_reason "A change to the repo's own settings. The loop doesn't change those." ;;
-      esac
+      if [ "$in_repo" = 1 ]; then
+        case "$rest" in
+          git/refs*|merges|merges\?*|merge-upstream*|branches/*/rename*)
+            al_add_reason "A branch change through the API, which the push rules and merge gate can't check. Use git push, or gh pr merge for a merge." ;;
+          branches/*/protection*|rulesets*)
+            al_add_reason "A change to branch protection or rulesets. The loop doesn't change those." ;;
+          contents/*)
+            case "${rest#contents/}" in .github/*|*/.github/*)
+              al_add_reason "A file write through the API under .github, where a workflow would run with the repo's secrets on any branch. Media goes in a folder named for the task." ;;
+            esac
+            if [ "$input" = 1 ] || [ "$branch_file" = 1 ]; then
+              al_add_reason "A file write through the API whose branch comes from a file, which the hook can't read. Send the fields with -F content=@<file> -f branch=<media branch>."
+            elif [ -z "$branch" ] || [ "$branch" = "$MAIN_BRANCH" ] || [ "$branch" = main ] || [ "$branch" = master ]; then
+              al_add_reason "A file write through the API to ${branch:-the default branch}. Only merges reach $MAIN_BRANCH; name the media branch with -f branch=<name>."
+            fi ;;
+          # The settings around its CI: Actions permissions, environments,
+          # secrets, variables, workflows switched on or off, and webhooks.
+          actions/permissions*|environments*|actions/secrets*|actions/variables*|actions/workflows/*/disable|actions/workflows/*/enable|hooks*)
+            [ "$writes" = 1 ] && al_add_reason "A change to the repo's CI settings ($endpoint). The loop doesn't change those." ;;
+          # The repo's own settings, such as its default branch.
+          "") { [ "$method" = PATCH ] || [ "$method" = DELETE ] || [ -z "$method" ]; } &&
+            al_add_reason "A change to the repo's own settings. The loop doesn't change those." ;;
+        esac
+      fi
     fi
     if [ "$endpoint" = graphql ]; then
       if [ "$input" = 1 ] || [ "$query_file" = 1 ]; then
@@ -597,10 +600,13 @@ check_segment() {
     esac
   fi
 
-  # Only the cold reviewer posts a verdict.
+  # Only the cold reviewer posts a verdict. Only a PR review carries one the
+  # merge gate reads, so a tracker write that quotes the marker passes.
   if [ -n "$AGENT_TYPE" ] && [ "$IS_REVIEWER" = 0 ]; then
     case " $* " in *loop-review:*)
-      al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+      case " $* " in *" pr review "*|*/reviews*|*" graphql "*)
+        al_add_reason "Only the cold reviewer posts a loop-review verdict." ;;
+      esac ;;
     esac
   fi
 
