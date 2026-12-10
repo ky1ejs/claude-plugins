@@ -207,9 +207,9 @@ good_state() {
                       {"__typename":"StatusContext","context":"loop-review","state":"SUCCESS"}]}
 J
   cat > "$FAKE/reviews.json" <<'J'
-[{"submitted_at":"2026-12-01T10:00:00Z","commit_id":"old","user":{"login":"bot"},"body":"x\n<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 2, \"nonblocking\": 0} -->"},
- {"submitted_at":"2026-12-01T12:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Summary\n<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 1} -->"},
- {"submitted_at":"2026-12-01T13:00:00Z","commit_id":"abc","user":{"login":"author"},"body":"LGTM"}]
+[{"id":101,"submitted_at":"2026-12-01T10:00:00Z","commit_id":"old","user":{"login":"bot"},"body":"x\n<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 2, \"nonblocking\": 0} -->"},
+ {"id":102,"submitted_at":"2026-12-01T12:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Summary\n<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 1} -->"},
+ {"id":103,"submitted_at":"2026-12-01T13:00:00Z","commit_id":"abc","user":{"login":"author"},"body":"LGTM"}]
 J
   rm -f "$FAKE"/changes-*
   echo 0 > "$FAKE/behind"
@@ -226,6 +226,8 @@ gate() {
 }
 
 good_state; gate 0 "all green"
+good_state; out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
+if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 102 ]; then ok; else bad "review-verdict: prints the counted review's id" "$out"; fi
 good_state; echo 3 > "$FAKE/behind"; gate 1 "behind main"
 good_state; jq '.isDraft=true' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "draft"
 good_state; jq '.statusCheckRollup[0].conclusion="FAILURE"' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "failed check"

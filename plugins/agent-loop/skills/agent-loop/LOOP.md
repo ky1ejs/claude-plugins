@@ -111,16 +111,16 @@ Use the tracker's relationship feature to link each task to the tasks it depends
 At the start of each round:
 
 1. **Check main.** Read the latest CI result on main. If it is red, fixing main becomes the top task (see "Watching main") and nothing new starts until it is green.
-2. **Reconcile.** First read answers on question items the human has closed, and record each as a decision in that round's comment. When an answer is about a limit, act on it: to keep going, reset the count that hit the limit to 0 and say so in a task comment; otherwise do what it says, such as closing the task.
+2. **Reconcile.** First read answers on question items the human has closed and that no earlier round comment records as a decision. Record each as a decision in this round's comment, so it is acted on once. When an answer is about a limit, act on it: to keep going, reset the count that hit the limit to 0 and say so in a task comment; otherwise do what it says, such as closing the task.
 
    Then list the goal's tasks that have an `owner` in their loop state, or that the tracker shows as in progress, in review or blocked. Their status, stage and comments are the last word of authors that may be gone, so treat them as claims. Leave alone any task with a subagent at work on it: an author or reviewer you started in this session that hasn't reported back. Read it, but write nothing to it until it reports. For every other task, read its loop state and comments, then its PR and CI on the repo host. Where the two disagree, the repo host wins: fix the tracker and say so in a task comment. Then take the task through the first of these cases that fits:
    - **Waiting:** an open task or open question item is linked as blocking it. Leave it.
    - **At a limit** (see "Limits" below): set it to blocked if it isn't, release it, and raise a question if none has been raised since it reached the limit (step 6). Never start an author or reviewer on it.
    - **Blocked, with nothing open blocking it:** if an author or a limit blocked it after its last question was raised, release it and raise a question now (step 6): a stop cut that short. Otherwise whatever blocked it is done, so set it back to ready.
-   - **Needs an author:** no PR yet; the stage is authoring or actioning review (an author stopped partway); CI is failing; the branch needs a rebase; or the latest review has findings with no reply yet. Assign it to a fresh author as in step 4 below, at its current tier, and brief it to carry on from that stage.
+   - **Needs an author:** no PR yet; the stage is authoring or actioning review (an author stopped partway); CI is failing; the branch needs a rebase; or a review thread's last comment is the reviewer's (a new finding, or an old one raised again). Assign it to a fresh author as in step 4 below, at its current tier, and brief it to carry on from that stage.
    - **Waiting on a review:** CI has finished on the head commit, every thread from the latest review has a reply, and either the PR has no review on its current changes or a dispute was posted after the latest review. These are all things the repo host shows, so an author that sets its stage too early can't start a reviewer. Start one (step 7). The task keeps its owner, and no author is started.
-   - **Waiting on the merge:** the merge gate passes. Merge it (step 9).
-3. **Fill free slots** with ready tasks, up to the parallel limit in `GOAL.md` (default 3). Take ready follow-up tasks first, then tasks that unblock the most others.
+   - **Waiting on the merge:** the merge gate passes. Release it, so an author left over from an earlier session stops at its next owner check, then merge it (step 9).
+3. **Fill free slots** with ready tasks, up to the parallel limit in `GOAL.md` (default 3). Every task with an `owner` takes a slot, and only a ready task with no owner can fill one. Take ready follow-up tasks first, then tasks that unblock the most others.
 4. **Assign them** in the tracker before you start any subagent. For each task, assign it to the agent's tracker user named in `GOAL.md`. If the tracker has no user for the agent, leave the assignee as it is and add the `loop-owned` label. Then write your part of its loop state: tier, branch, worktree, tries, and `owner`, a new ID for this author such as `abc-12/author-2`. Check the task isn't blocked and isn't at a limit before you write anything; if it is, treat it as blocked as in step 2. Read the task back, and start an author only on a task whose assignment and owner read back as you wrote them. Before you write a new owner on a task that had one, stop its previous author if it may still be running and your harness lets you. The status stays as it is: the author moves it to in progress when it takes the task up.
 
 Each task gets its own worktree and branch, created from current main as "Worktrees" below describes.
@@ -161,7 +161,7 @@ It runs the tests itself and posts one review on the PR with inline comments. Th
 No review comment is dropped. Each one is either fixed in this PR or handed to a follow-up task. Send the author subagent back to the PR (the same one if it is still running, otherwise a fresh one on its current tier with the original brief plus the review, under a new owner ID you write first). It reads the verdict and counts with `harness/review-verdict.sh <pr>`, posts them as a task comment in its own words (the harness refuses any author command or comment that contains the `loop-review` marker, which only the reviewer may write), and sets the stage to actioning review. For every comment it does one of these:
 
 - **Fix it** in this PR. Reply on the thread with what changed and the commit, then resolve the thread.
-- **Hand it to a follow-up task.** This is for non-blocking findings only, when the fix is out of the task's scope or too large for this PR. Create the task in the tracker with the finding, its evidence and the file and lines. Link it to this task, tag it with the goal and mark it as a follow-up. Reply on the thread with the task's ID, then resolve the thread.
+- **Hand it to a follow-up task.** This is for non-blocking findings only, when the fix is out of the task's scope or too large for this PR. Create the task in the tracker with the finding, its evidence and the file and lines. Link it to this task as related, never as blocking it, tag it with the goal and mark it as a follow-up. Reply on the thread with the task's ID, then resolve the thread.
 - **Dispute it** with evidence (a test, a command and its output, or the line that shows the finding is wrong). Reply on the thread and leave it unresolved. The next cold reviewer judges the dispute. If the reviewer withdraws the finding, the thread is resolved. If not, the finding stands and must be fixed or handed on.
 
 Blocking findings are always fixed in this PR. They are never handed to a follow-up task.
@@ -185,7 +185,7 @@ Merge only when all of these hold, each checked by you just before the merge. `h
 
 The author's status and stage don't count toward any of these. If the task says in review but the gate fails, the gate wins. If the gate passes but the task lags, merge, then correct the task with a comment.
 
-Merge with the method in `GOAL.md`. Then check main's CI on the merge commit and close the task yourself. The merge is your act and the author has finished by then, so done is the one status you always write: set the task to done with the merge commit in a comment, set the stage to merged, and release it. Leave the assignee as the record of who worked it. Remove the worktree and fill the slot with the next ready task.
+Release the task before you merge, so no author can push after the gate has passed, and merge the head commit the gate checked (`gh pr merge --match-head-commit <sha>`, or the `sha` field of the merge API). Merge with the method in `GOAL.md`. Then check main's CI on the merge commit and close the task yourself. The merge is your act and the author has finished by then, so done is the one status you always write: set the task to done with the merge commit in a comment and set the stage to merged. Leave the assignee as the record of who worked it. Remove the worktree and fill the slot with the next ready task.
 
 When several PRs are ready at once, merge one at a time. Each later one gets rebased on the new main and its CI re-run before it merges.
 
@@ -243,7 +243,7 @@ Stop and set the goal item's status when:
 
 - **done:** every task is merged (follow-ups included), every **Done when** check passes, main is green, and the STATUS block shows all of it
 - **waiting:** nothing is ready and in-flight work is waiting on the human
-- **failing:** a task has reached its failure limit (default 3) as "Limits" under Tracker conventions counts it, each failed approach recorded in a task comment
+- **failing:** every task left has reached a limit ("Limits" under Tracker conventions). One task at a limit doesn't stop the run: block it, ask the human, and carry on with the rest
 - **blocked:** something outside your reach is missing
 - **over budget:** a round, time or turn limit is reached
 
@@ -285,7 +285,7 @@ Every author comment starts with its owner ID in brackets, such as `[abc-12/auth
 **Limits.** Both counts record attempts that have finished, so the last allowed attempt always runs to the end:
 
 - `tries` counts failed approaches. It starts at 0. Add one when an author's approach fails, with the reason in a task comment. An author that ends without reporting back while you are running (a crash, or out of context) also counts, if it pushed nothing since it started, so an author that keeps dying without progress still reaches the limit. That approach isn't recorded as failed, so the next author may try it again. An author lost to your own restart doesn't count.
-- `review_cycle` counts reviews read. When the latest review's ID differs from `counted_review`, add one and set `counted_review` to that ID, in the same write. A review is counted once however many times it is read, and a reviewer started twice after a restart costs one cycle per review it posts.
+- `review_cycle` counts reviews read. The latest review is the newest one with a `loop-review` line, and `harness/review-verdict.sh` prints its ID as `review_id`; replies on threads don't count. When that ID differs from `counted_review`, add one and set `counted_review` to that ID, in the same write. A review is counted once however many times it is read, and a reviewer started twice after a restart costs one cycle per review it posts.
 
 A task is at a limit when `tries` has reached the failure limit in `GOAL.md`, or `review_cycle` has reached the review-cycle limit and that latest review shows blocking findings. A task past its review-cycle limit with only non-blocking findings left isn't at a limit: an author still answers those. Only the human's answer to the limit's question resets a count (step 5).
 

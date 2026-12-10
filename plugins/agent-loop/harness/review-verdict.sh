@@ -11,6 +11,9 @@
 #     on the head commit, or on a commit whose changes against the base branch
 #     are the same (a rebase that changed nothing in the PR).
 #
+# Output also carries review_id, the ID of the review the verdict came from,
+# which the parent records as counted_review (LOOP.md: Limits).
+#
 # Usage: review-verdict.sh <pr|CURRENT> [repo-dir] [owner/repo]
 # Needs: gh, signed in; jq.
 
@@ -57,7 +60,7 @@ fi
 latest=$(printf '%s' "$reviews" | jq -c --arg who "$REVIEWER" '
   [ .[]
     | select($who == "" or .user.login == $who)
-    | {t: (.submitted_at // ""), commit: .commit_id, login: .user.login,
+    | {t: (.submitted_at // ""), id: .id, commit: .commit_id, login: .user.login,
        line: ([(.body // "") | match("<!--\\s*loop-review:\\s*(\\{[^}]*\\})\\s*-->"; "g") | .captures[0].string] | last)}
     | select(.line != null) ]
   | sort_by(.t) | last // empty')
@@ -96,4 +99,5 @@ else
 fi
 
 printf '%s' "$verdict" | jq -c --arg c "$reviewed" --argjson cur "$current" --arg by "$(printf '%s' "$latest" | jq -r '.login')" \
-  '. + {commit: $c, current: $cur, by: $by}'
+  --argjson id "$(printf '%s' "$latest" | jq '.id')" \
+  '. + {commit: $c, current: $cur, by: $by, review_id: $id}'
