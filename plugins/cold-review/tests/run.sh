@@ -125,6 +125,36 @@ expect "keeps a range inside one hunk" "$(jq '.comments[0].start_line' "$T/big-r
 expect "a range across two hunks becomes one line" "$(jq '.comments[1] | has("start_line")' "$T/big-review.json")" false
 expect "fetch-pr.sh reads a large PR" "$(GH_FIXTURE_DIR="$BIG" bash "$SKILL/fetch-pr.sh" "$URL" 2>/dev/null | jq '.diff | length > 131072')" true
 
+# Unusual names and content from a real git diff: a path with a space (git
+# puts a tab after it), a non-ASCII path (git C-quotes it), and a removed
+# "-- " line and an added "++ " line, which are content, not file headers.
+ODD="$T/odd"; G="$T/oddrepo"
+mkdir -p "$ODD" "$G"
+cp "$GH_FIXTURE_DIR/pr.json" "$ODD/pr.json"
+(
+  cd "$G" && git init -q . && git config user.email t@t && git config user.name t
+  printf 'one\ntwo\n' >"my file.txt"; printf 'a\n' >"café.txt"
+  printf 'select 1;\n-- old note\nselect 2;\n' >q.sql; printf 'x\n' >z.txt
+  git add -A && git commit -qm base
+  printf 'one\ntwo\nthree\n' >"my file.txt"; printf 'a\nb\n' >"café.txt"
+  printf 'select 1;\n+ new note\nselect 2;\n' >q.sql; printf 'x\ny\n' >z.txt
+  git diff
+) >"$ODD/diff.patch"
+cat >"$T/odd.json" <<'JSON'
+[
+  {"path": "my file.txt", "line": 3, "body": "space in the path"},
+  {"path": "café.txt", "line": 2, "body": "non-ASCII path"},
+  {"path": "q.sql", "line": 2, "side": "LEFT", "body": "removed -- line"},
+  {"path": "q.sql", "line": 2, "body": "added ++ line"},
+  {"path": "z.txt", "line": 2, "body": "file after the -- and ++ lines"}
+]
+JSON
+expect "the fixture has a quoted path and a tab after a path" "$(grep -c $'^+++ "b/caf\\\\303\\\\251.txt"$\\|^+++ b/my file.txt\t$' "$ODD/diff.patch")" 2
+expect "builds a review with unusual file names" "$(GH_FIXTURE_DIR="$ODD" build "$T/odd.json" "$T/odd-review.json")" 0
+expect "keeps every finding on unusual names and lines" "$(jq '.comments | length' "$T/odd-review.json")" 5
+expect "anchors on the unquoted paths" "$(jq -r '[.comments[].path] | unique | join(",")' "$T/odd-review.json")" "café.txt,my file.txt,q.sql,z.txt"
+expect "annotatedDiff names each file" "$(GH_FIXTURE_DIR="$ODD" bash "$SKILL/fetch-pr.sh" "$URL" 2>/dev/null | jq -r '.annotatedDiff' | grep -c '^diff --git')" 4
+
 # Wrong host fails like an unauthenticated one.
 expect "stops when gh can't reach the host" "$(bash "$BUILD" https://github.com/acme/relay/pull/482 "$T/findings.json" "$T/summary.md" "$T/gh.json" 2>&1 >/dev/null | grep -c "gh auth login --hostname github.com")" 1
 

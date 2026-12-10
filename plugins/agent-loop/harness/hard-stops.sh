@@ -679,6 +679,8 @@ check_segment() {
   local k after_opt pos wrap
   while [ $# -gt 0 ]; do
     case "$1" in
+      # Keywords that start a command in a loop or an if: if, then, do...
+      if|then|else|elif|do|while|until|!) shift ;;
       -*) break ;;
       *=*) shift ;;
       *) break ;;

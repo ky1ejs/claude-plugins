@@ -94,8 +94,8 @@ head_after=$(api "repos/$OWNER/$REPO/pulls/$NUM" --jq '.head.sha') \
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 printf '%s\n' "$diff_text" \
-  | awk -v MODE=commentable -f "$AWK_LIB" \
-  | jq -R 'split("\t") | {path: .[0], side: .[1], line: (.[2]|tonumber), hunk: (.[3]|tonumber)}' \
+  | LC_ALL=C awk -v MODE=commentable -f "$AWK_LIB" \
+  | jq -R 'split("\t") | {path: (.[0:-3] | join("\t")), side: .[-3], line: (.[-2]|tonumber), hunk: (.[-1]|tonumber)}' \
   | jq -s '.' >"$TMP/set.json"
 printf '%s' "$findings" >"$TMP/findings.json"
 

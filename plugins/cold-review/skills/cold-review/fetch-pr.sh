@@ -88,7 +88,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 api "repos/$OWNER/$REPO/pulls/$NUM" -H "Accept: application/vnd.github.v3.diff" >"$TMP/diff" \
   || die "could not fetch diff for PR #$NUM"
-awk -v MODE=annotate -f "$AWK_LIB" "$TMP/diff" >"$TMP/annotated"
+LC_ALL=C awk -v MODE=annotate -f "$AWK_LIB" "$TMP/diff" >"$TMP/annotated"
 printf '%s' "$pr_meta" >"$TMP/pr.json"
 printf '%s' "$files_json" >"$TMP/files.json"
 
