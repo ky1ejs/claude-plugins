@@ -81,6 +81,7 @@ The human starts the loop with a prompt or a resource: a sentence, a doc, a note
    - this run's settings to `<run-dir>/GOAL.md`, with the goal item's ID and the harness settings `GOAL.template.md` lists
    - then the run folder's absolute path to `<git-common-dir>/loop/active`, which turns the hard stops on. From here `GOAL.md` and the marker are locked, so settle the settings first. Changing them later needs the human.
    - then check the hard stops are live: run `git push --dry-run origin HEAD:<main>`. The harness must refuse it. If it runs, the hooks aren't active here (Codex runs a plugin's hooks only once the human trusts them). Tell the human, and follow every hard stop yourself until they fix it.
+   - create the PR media branch from main if it doesn't exist (by default `git push origin origin/<main>:refs/heads/loop-media`), so authors can upload captures to it
    - repo-wide settings to `.loop/settings.md`. If the file is new or changed, add a small task to land it through the normal PR flow. The next goal in this repo then asks only about the goal itself.
 
 If the goal is ambiguous in a way that changes what gets built, that goes in this batch, not into a guess. Questions that come up later go through step 3.
@@ -137,6 +138,7 @@ Pick the model from the task's size: the fast tier for small tasks, the strong t
 - to commit and push its branch after each working step, so a removed worktree loses little
 - the repo's agent guidance
 - its task item, its owner ID, and its part of the tracker as "Tracker conventions" sets out
+- the PR media setting, for captures of visible changes (item 3 below)
 - the rules: stay in scope, add or update tests that prove the criteria, run the full test suite before opening the PR, never touch main or another task's branch, start no subagents of its own, take no step from "When to ask", and write in the tracker only to its own task and the follow-ups it creates. Force-pushing its own branch after a rebase is fine.
 
 The author owns the task from here until you merge it:
@@ -248,7 +250,7 @@ Stop and set the goal item's status when:
 - **done:** every task is merged (follow-ups included), every **Done when** check passes, main is green, and the STATUS block shows all of it
 - **waiting:** nothing is ready and in-flight work is waiting on the human
 - **failing:** every task left has reached a limit ("Limits" under Tracker conventions). One task at a limit doesn't stop the run: block it, ask the human, and carry on with the rest
-- **blocked:** something outside your reach is missing
+- **blocked:** something outside your reach is missing. This includes main staying red after the human answered a question about it (a `main-fix` PR held by main, or "Watching main" item 5) with nothing the loop can do: no other PR can merge until main is green, so stop rather than spin
 - **over budget:** a round, time or turn limit is reached
 
 The `loop/active` marker stays when you stop, so the hard stops keep holding until the human removes it. Say so in your stop comment.

@@ -349,6 +349,26 @@ check_gh() {
   if [ "${1:-}" = api ]; then
     pr=$(printf '%s' "$all" | sed -nE 's#.*repos/([^/[:space:]]+/[^/[:space:]]+)/pulls/([0-9]+)/(merge|ccr/auto_merge).*#\2@\1#p' | head -n 1)
     [ -n "$pr" ] && MERGE_PRS="$MERGE_PRS $pr"
+    # Branch writes through the REST API skip the push rules above, so hold
+    # them to the same lines: no ref changes at all, and file writes only to a
+    # named branch that isn't main (the PR media branch, LOOP.md step 6).
+    local writes=0 method branch
+    method=$(printf '%s' "$all" | sed -nE 's#.*[[:space:]](-X|--method)[[:space:]=]+([A-Za-z]+).*#\2#p' | head -n 1 | tr '[:lower:]' '[:upper:]')
+    case "$method" in
+      POST|PUT|PATCH|DELETE) writes=1 ;;
+      "") case "$all" in *" -f "*|*" -F "*|*" --field "*|*" --raw-field "*|*" --input "*|*" -f="*|*" -F="*|*" --field="*|*" --raw-field="*|*" --input="*) writes=1 ;; esac ;;
+    esac
+    if [ "$writes" = 1 ]; then
+      if printf '%s' "$all" | grep -Eq 'repos/[^[:space:]]+/git/refs'; then
+        al_add_reason "A branch change through the API, which the push rules can't check. Use git push."
+      fi
+      if printf '%s' "$all" | grep -Eq 'repos/[^[:space:]]+/contents/'; then
+        branch=$(printf '%s' "$all" | sed -nE 's#.*[[:space:]]branch=([^[:space:]]+).*#\1#p' | head -n 1)
+        if [ -z "$branch" ] || [ "$branch" = "$MAIN_BRANCH" ] || [ "$branch" = main ] || [ "$branch" = master ]; then
+          al_add_reason "A file write through the API to ${branch:-the default branch}. Only merges reach $MAIN_BRANCH; name the media branch with -f branch=<name>."
+        fi
+      fi
+    fi
     if printf '%s' "$all" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest'; then
       al_add_reason "A merge through the GraphQL API, which the merge gate can't check. Merge with gh pr merge <number>."
     fi

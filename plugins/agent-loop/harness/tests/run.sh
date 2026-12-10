@@ -162,6 +162,12 @@ hook 2 "reviewer commits" "$(bash_in 'git commit -am x' "$REPO" cold-reviewer)"
 hook 0 "reviewer posts its verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" cold-reviewer)"
 hook 2 "author posts a verdict" "$(bash_in 'gh pr comment 3 -b "<!-- loop-review: {} -->"' "$REPO" author)"
 hook 0 "author edits" "$(file_in Edit "$REPO/src/a.ts" author)"
+hook 2 "API file write with no branch" "$(bash_in 'gh api -X PUT repos/o/r/contents/m/a.png -f message=x -f content=eA==' "$REPO" author)"
+hook 2 "API file write to main" "$(bash_in 'gh api -X PUT repos/o/r/contents/m/a.png -f message=x -f content=eA== -f branch=main' "$REPO" author)"
+hook 0 "API file write to the media branch" "$(bash_in 'gh api -X PUT repos/o/r/contents/abc-12/a.png -f message=x -f content=eA== -f branch=loop-media' "$REPO" author)"
+hook 0 "API file read" "$(bash_in 'gh api repos/o/r/contents/README.md' "$REPO" author)"
+hook 2 "API branch delete" "$(bash_in 'gh api -X DELETE repos/o/r/git/refs/heads/loop-media' "$REPO" author)"
+hook 2 "API branch move" "$(bash_in 'gh api repos/o/r/git/refs/heads/main -f sha=abc -F force=true' "$REPO" author)"
 
 # --- other tools' input shapes -------------------------------------------------------------------
 
