@@ -155,6 +155,7 @@ al_phys() {
 # path is relative after a folder change.
 reviewer_refuse() {
   case "$2" in
+    *'$'*|*'`'*) al_add_reason "$1 The hook can't expand a variable or a command substitution, so name the path in full." ;;
     /*|'~'|\~/*) al_add_reason "$1" ;;
     *) if [ "$SEG_DIR" = UNKNOWN ]; then al_add_reason "$1 After cd, pushd or popd, give each path the reviewer writes in full."; else al_add_reason "$1"; fi ;;
   esac
@@ -553,6 +554,9 @@ check_reviewer_git() {
             esac
           done
           [ -z "$bad" ] && [ "$detach" = 0 ] && bad="worktree add without --detach"
+          case "$path" in *'$'*|*'`'*)
+            [ -z "$bad" ] && bad="a worktree path held in a variable, which the hook can't expand. Make the temp folder in one command, then name it in full in the next" ;;
+          esac
           local wp
           wp=$(al_join "$path" "$base")
           if [ -z "$bad" ] && { [ -z "$path" ] || [ "$wp" = UNKNOWN ] || ! reviewer_may_write "$wp/x"; }; then
@@ -751,7 +755,7 @@ ${val#event=@}" ;;
         fi
         # The reviewer posts through REST, so its GraphQL calls only read: any
         # mutation is refused, not just the ones a list could name.
-        if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq '(^|[^A-Za-z0-9_])mutation([^A-Za-z0-9_]|$)'; then
+        if [ "$IS_REVIEWER" = 1 ] && printf '%s' "$all" | grep -Eq '(^|[^A-Za-z0-9_])mutation([^A-Za-z0-9_]|$)|resolveReviewThread|dismissPullRequestReview|event:[[:space:]]*(APPROVE|REQUEST_CHANGES)'; then
           al_add_reason "The cold reviewer only comments: its GraphQL calls are queries. It posts reviews and comments through the REST API."
         fi
       fi
@@ -842,6 +846,14 @@ EOF2
       api:*|pr:view|pr:diff|pr:checks|pr:list|pr:status|pr:review|pr:comment|issue:view|issue:list|issue:status|issue:comment|repo:view|run:view|run:list|run:watch|workflow:view|workflow:list|release:view|release:list|search:*|auth:status|status:*|help:*|version:*|--version:*|--help:*|:) ;;
       *) al_add_reason "The cold reviewer only comments: gh ${1:-} ${2:-} isn't one of the gh commands a review uses (api, pr view, diff, checks, list, review and comment, issue and run reads, search)." ;;
     esac
+    # An escape in a $'...' string can spell a word the checks below look
+    # for (mut\x61tion, APPR\x4fVE), and the hook doesn't decode it.
+    for tok in "$@"; do
+      case "$tok" in "\$'"*)
+        al_add_reason "The cold reviewer's gh command has an escape in a \$'...' string, which the hook can't read the way the shell will. Write it out plainly."
+        break ;;
+      esac
+    done
   fi
   if [ "$IS_REVIEWER" = 1 ] && [ "${1:-}" = pr ]; then
     case "${2:-}" in

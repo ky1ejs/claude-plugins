@@ -316,6 +316,8 @@ for c in "gh api -X POST repos/o/r/pulls/3/update-branch" "gh api -X PATCH repos
   "gh api -X POST repos/o/r/issues/3/labels -f labels[]=x" "gh api graphql -f query='mutation { updatePullRequestBranch(input: {pullRequestId: \"x\"}) { clientMutationId } }'" \
   "gh api graphql -f query='mutation { closePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" \
   "gh api graphql -f query='mutation { revertPullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'" "gh api graphql -f query='mutation{createIssue(input: {}) { clientMutationId } }'" \
+  "gh api graphql -f query=\$'mut\\x61tion { resolveReviewThread(input: {}) { clientMutationId } }'" "gh api repos/o/r/pulls/3/reviews -f event=\$'APPR\\x4fVE'" "gh pr review 9 \$'--appro\\x76e'" \
+  "WT=/tmp/cr-v; git worktree add --detach \$WT HEAD" \
   "gh pr checkout 3" "gh pr update-branch 3" "gh issue close 3" "gh issue edit 3 --add-label x" "gh pr lock 3" "gh pr ready 3" "gh run rerun 1" "gh run download 1" "gh co 3" "gh repo clone o/r"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
