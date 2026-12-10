@@ -11,8 +11,9 @@
 #   - no review thread is unresolved
 #   - if GOAL.md says "- merging-deploys: yes", it also says "- may-merge-deploys: yes"
 #
-# What it can't see: follow-up tasks in the tracker and the task's acceptance
-# checks. Those stay with the agent (LOOP.md step 9).
+# What it can't see: follow-up tasks in the tracker, the task's acceptance
+# checks, and whether the PR's head branch is the branch the parent recorded
+# in the task's loop state. Those stay with the agent (LOOP.md step 9).
 #
 # Usage: merge-gate.sh <pr|CURRENT> [repo-dir] [owner/repo]. Exit 0 to allow,
 # 1 to refuse.
