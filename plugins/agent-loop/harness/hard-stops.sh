@@ -441,7 +441,7 @@ reviewer_env() {
     GIT_PAGER=|GIT_PAGER=cat|PAGER=|PAGER=cat|GIT_TERMINAL_PROMPT=[01]|GIT_OPTIONAL_LOCKS=[01]|GIT_TRACE*=[0-9]|GIT_TRACE*=true|GIT_TRACE*=false) ;;
     # A trace setting with a path writes that file; HOME and XDG_CONFIG_HOME
     # pick the .gitconfig git loads.
-    GIT_*=*|PAGER=*|EDITOR=*|VISUAL=*|HOME=*|XDG_CONFIG_HOME=*) al_add_reason "The cold reviewer only comments: ${1%%=*} can make git run a command or write a file." ;;
+    GIT_*=*|PAGER=*|EDITOR=*|VISUAL=*|HOME=*|XDG_CONFIG_HOME=*|SSH_ASKPASS*=*|SSH_AUTH_SOCK=*) al_add_reason "The cold reviewer only comments: ${1%%=*} can make git run a command or write a file." ;;
   esac
 }
 
@@ -454,17 +454,20 @@ check_reviewer_git() {
   # Options of read commands that write a file or run a command.
   for a in "$@"; do
     case "$a" in
-      # git takes any unique start of a long option, so these match prefixes.
-      --ou|--ou=*|--out*|--up*|--rec*|--exe|--exe=*|--exec*|-O*|--op*|--ext-*|--textc*|--set-u*)
+      # git takes any unique start of a long option, so most of these match
+      # prefixes. Diff commands take --output only in full.
+      --output|--output=*|--up*|--exe|--exe=*|--exec*|-O*|--op*|--ext-*|--textc*|--set-u*)
         al_add_reason "The cold reviewer only comments: git $sub $a can write a file or run a command."
         return ;;
     esac
   done
   case "$sub" in
-    status|log|show|diff|rev-parse|ls-files|ls-tree|ls-remote|cat-file|blame|grep|merge-base|describe|shortlog|rev-list|for-each-ref|show-ref|name-rev|range-diff|diff-tree|diff-index|diff-files|whatchanged|check-ignore|check-attr|count-objects|var|version|help|'')
+    status|log|show|diff|rev-parse|ls-files|ls-tree|cat-file|blame|grep|merge-base|describe|shortlog|rev-list|for-each-ref|show-ref|name-rev|range-diff|diff-tree|diff-index|diff-files|whatchanged|check-ignore|check-attr|count-objects|var|version|help|'')
       return 0 ;;
-    fetch)
+    fetch|ls-remote)
       for a in "$@"; do
+        # --u is a unique start of --upload-pack for these two.
+        case "$a" in --u|--u=*) bad=$a ;; esac
         case "$a" in *:*|--update-head-ok|-u|--prune*|-p|--refmap*|--recurse-submodules*) bad=$a ;; esac
       done ;;
     config)

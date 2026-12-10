@@ -309,10 +309,11 @@ for c in "git worktree add /tmp/cr-x -B main HEAD~1" "git worktree add /tmp/cr-x
   "GIT_SSH_COMMAND=x git fetch" "env GIT_EXTERNAL_DIFF=x git diff" "export GIT_CONFIG_PARAMETERS=x; git status" \
   "git worktree add --detach --no-detach /tmp/cr-x loop/goal/task-1" "git worktree add -d --no-detach /tmp/cr-x" "git ls-remote --exec x /tmp/r" \
   "git fetch --upload-pa=x /tmp/r" "git fetch --upl=x /tmp/r" "git grep --open-files=x foo" "git grep --open=x foo" \
-  "GIT_TRACE=notes.md git status" "HOME=/tmp/cr git status" "XDG_CONFIG_HOME=/tmp/cr git status" "git fetch --set-upstream origin main"; do
+  "GIT_TRACE=notes.md git status" "HOME=/tmp/cr git status" "XDG_CONFIG_HOME=/tmp/cr git status" "git fetch --set-upstream origin main" \
+  "git ls-remote --u=x /tmp/r" "SSH_ASKPASS=x git fetch"; do
   hook 2 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
-for c in "PAGER=cat git log -1" "GIT_PAGER= git log -1" "GIT_TRACE=1 git status" "git ls-files --exclude-standard" "git diff --text HEAD" "GIT_PAGER=cat git log -1" "git -c color.ui=never log -1" "git worktree add -d /tmp/cr-x HEAD" "git branch --list --sort=refname 'loop/*'" "git tag --list 'v*'" "git branch -a"; do
+for c in "git grep --recurse-submodules foo" "git ls-files --recurse-submodules" "git log --output-indicator-new=+ -1" "git ls-remote origin" "PAGER=cat git log -1" "GIT_PAGER= git log -1" "GIT_TRACE=1 git status" "git ls-files --exclude-standard" "git diff --text HEAD" "GIT_PAGER=cat git log -1" "git -c color.ui=never log -1" "git worktree add -d /tmp/cr-x HEAD" "git branch --list --sort=refname 'loop/*'" "git tag --list 'v*'" "git branch -a"; do
   hook 0 "reviewer runs $c" "$(bash_in "$c" "$REPO" cold-reviewer)"
 done
 hook 0 "reviewer posts its verdict" "$(bash_in 'gh pr review 3 --comment -b "<!-- loop-review: {} -->"' "$REPO" cold-reviewer)"
