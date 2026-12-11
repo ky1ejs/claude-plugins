@@ -333,8 +333,22 @@ good_state; jq '. + [{"id":108,"submitted_at":"2026-12-02T00:00:00Z","commit_id"
 out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
 if [ "$(printf '%s' "$out" | jq -r '.review_id' 2>/dev/null)" = 108 ]; then ok; else bad "review-verdict: a marker after text on its line still counts" "$out"; fi
 
-# The CI template copies review-verdict.sh's selection; keep the two the same.
-sel() { grep -E 'select\(\(\.body|match\("<!--' "$1" | sed -E 's/^[[:space:]|]+//'; }
+# A delta check's line carries its scope; a line without one is a full review.
+good_state; jq '. + [{"id":109,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Fixes confirmed. <!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 0, \"scope\": \"delta\"} -->"}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
+out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
+if [ "$(printf '%s' "$out" | jq -r '.scope' 2>/dev/null)" = delta ]; then ok; else bad "review-verdict: a delta check's scope is printed" "$out"; fi
+good_state; out=$(PATH="$FAKE/bin:$PATH" "$HARNESS/review-verdict.sh" 7 "$REPO" 2>&1)
+if [ "$(printf '%s' "$out" | jq -r '.scope' 2>/dev/null)" = full ]; then ok; else bad "review-verdict: a line with no scope is a full review" "$out"; fi
+good_state; jq '. + [{"id":110,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 0, \"scope\": \"quick\"} -->"}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
+gate 1 "a verdict with an unknown scope won't parse"
+
+for badscope in false null '"Delta"'; do
+  good_state; jq --arg sc "$badscope" '. + [{"id":111,"submitted_at":"2026-12-02T00:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":("<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 0, \"scope\": " + $sc + "} -->")}]' "$FAKE/reviews.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/reviews.json"
+  gate 1 "a verdict with scope $badscope won't parse"
+done
+
+# The CI template copies review-verdict.sh's selection and scope check; keep the two the same.
+sel() { grep -E 'select\(\(\.body|match\("<!--|has\("scope"\) then \.scope else "full" end\) \|' "$1" | sed -E 's/^[[:space:]|]+//'; }
 if [ -n "$(sel "$HARNESS/review-verdict.sh")" ] && [ "$(sel "$HARNESS/review-verdict.sh")" = "$(sel "$HARNESS/../templates/ci/loop-review.yml")" ]; then ok; else bad "the CI template's review selection matches review-verdict.sh" "$(sel "$HARNESS/review-verdict.sh"; sel "$HARNESS/../templates/ci/loop-review.yml")"; fi
 # A verdict in a plain comment doesn't count: the gate reads reviews only.
 good_state; echo '[]' > "$FAKE/reviews.json"; jq '. + {comments:[{body:"<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 0} -->"}]}' "$FAKE/pr.json" > "$FAKE/x" && mv "$FAKE/x" "$FAKE/pr.json"; gate 1 "verdict only in a comment"
