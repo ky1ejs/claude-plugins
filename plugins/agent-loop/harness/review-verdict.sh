@@ -11,6 +11,9 @@
 #     malformed line, the message names the review's review_id, so the parent
 #     can still count it (LOOP.md: Limits).
 #   - its author, when GOAL.md names one with "- reviewer-login: <login>".
+#   - its scope: "full" for a full cold review, or "delta" for a delta check
+#     that only confirmed fixes (REVIEW.md: Delta check). A line with no scope
+#     is a full review. Only full reviews count toward the review-cycle limit.
 #   - that it covers the PR as it is now: "current" is true when the review was
 #     on the head commit, or on a commit whose changes against the base branch
 #     are the same (a rebase that changed nothing in the PR).
@@ -82,8 +85,9 @@ line=$(printf '%s' "$latest" | jq -r '.line')
 if ! verdict=$(printf '%s' "$line" | jq -ce '
     select((.verdict == "ok to merge" or .verdict == "changes needed")
       and (.blocking | type == "number" and . >= 0)
-      and (.nonblocking | type == "number" and . >= 0))
-    | {verdict, blocking, nonblocking}' 2>/dev/null) || [ -z "$verdict" ]; then
+      and (.nonblocking | type == "number" and . >= 0)
+      and ((if has("scope") then .scope else "full" end) | . == "full" or . == "delta")
+    ) | {verdict, blocking, nonblocking, scope: (if has("scope") then .scope else "full" end)}' 2>/dev/null) || [ -z "$verdict" ]; then
   echo "review-verdict: PR $number's latest loop-review line won't parse (review_id $(printf '%s' "$latest" | jq '.id')): $line" >&2
   exit 1
 fi

@@ -17,3 +17,7 @@ This repo holds plugins for coding agents. Each plugin works in several agents, 
 5. In `concise`, `skills/concise/rules.md` and the body of `claude/output-styles/concise.md` are the same text. Change both together.
 
 CI runs the version check, `scripts/validate.sh`, shellcheck and the harness tests on every pull request.
+
+## Reviewing a harness change
+
+`plugins/agent-loop/harness/hard-stops.sh` is a best-effort text matcher, not a sandbox. The repo host's rules on main are the guard. A command that gets past the hook is non-blocking unless it would reach main or a credential with the host's rules in place, or it breaks a case the tests on the PR's own branch cover. Record the rest as follow-ups.

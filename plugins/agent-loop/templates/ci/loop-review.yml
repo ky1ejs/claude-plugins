@@ -72,7 +72,9 @@ jobs:
             line=$(jq -r '.line' <<<"$latest")
             reviewed=$(jq -r '.commit' <<<"$latest")
             if ! verdict=$(jq -ce 'select((.verdict == "ok to merge" or .verdict == "changes needed")
-                  and (.blocking | type == "number") and (.nonblocking | type == "number"))' <<<"$line" 2>/dev/null); then
+                  and (.blocking | type == "number") and (.nonblocking | type == "number")
+                  and ((if has("scope") then .scope else "full" end) | . == "full" or . == "delta")
+                  )' <<<"$line" 2>/dev/null); then
               desc="The latest loop-review line won't parse"
             else
               blocking=$(jq -r '.blocking' <<<"$verdict")
