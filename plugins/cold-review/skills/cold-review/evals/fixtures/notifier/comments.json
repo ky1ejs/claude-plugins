@@ -1,0 +1,6 @@
+[
+  {"id": 5001, "pull_request_review_id": 777001, "in_reply_to_id": null, "path": "src/notifier.ts", "line": 23, "side": "RIGHT", "body": "**blocking** · security: userId goes into the SQL string.", "user": {"login": "reviewer-bot"}, "html_url": "https://github.acme-corp.com/acme/relay/pull/482#discussion_r5001"},
+  {"id": 5002, "pull_request_review_id": 777001, "in_reply_to_id": null, "path": "src/notifier.ts", "line": 30, "side": "RIGHT", "body": "**non-blocking** · resource: release in a finally.", "user": {"login": "reviewer-bot"}, "html_url": "https://github.acme-corp.com/acme/relay/pull/482#discussion_r5002"},
+  {"id": 5003, "pull_request_review_id": 777050, "in_reply_to_id": 5002, "path": "src/notifier.ts", "line": 30, "body": "Fixed in abc1234: release moved into a finally.", "user": {"login": "author"}},
+  {"id": 6001, "pull_request_review_id": 776900, "in_reply_to_id": null, "path": "src/notifier.ts", "line": 19, "body": "nit from a teammate", "user": {"login": "teammate"}}
+]

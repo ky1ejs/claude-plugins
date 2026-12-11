@@ -1,0 +1,4 @@
+[
+  {"id": 776900, "user": {"login": "teammate"}, "body": "Looks fine to me.", "state": "COMMENTED", "commit_id": "1111111111111111111111111111111111111111", "submitted_at": "2026-04-10T09:00:00Z", "html_url": "https://github.acme-corp.com/acme/relay/pull/482#pullrequestreview-776900"},
+  {"id": 777001, "user": {"login": "reviewer-bot"}, "body": "Verdict: changes needed\n\n<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 1, \"nonblocking\": 1} -->", "state": "COMMENTED", "commit_id": "9f2c1ab77e4d0b3c5a61e8f0d42b9c73aa15e6d8", "submitted_at": "2026-04-10T12:00:00Z", "html_url": "https://github.acme-corp.com/acme/relay/pull/482#pullrequestreview-777001"}
+]

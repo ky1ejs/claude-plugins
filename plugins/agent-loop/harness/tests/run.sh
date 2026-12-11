@@ -197,6 +197,9 @@ hook 0 "the parent may post a review" "$(bash_in 'gh pr review 3 --comment -b ok
 
 hook 0 "reviewer posts a review from a file" "$(bash_in 'gh api -X POST repos/o/r/pulls/3/reviews --input /tmp/review.json' "$REPO" cold-reviewer)"
 hook 0 "reviewer replies on a thread" "$(bash_in 'gh api repos/o/r/pulls/3/comments/9/replies -f body="no event=APPROVE here"' "$REPO" cold-reviewer)"
+hook 2 "reviewer resolves a thread with resolve-thread.sh" "$(bash_in 'bash ~/.agents/plugins/cold-review/skills/cold-review/resolve-thread.sh https://github.com/o/r/pull/1 5001' "$REPO" cold-reviewer)"
+hook 2 "reviewer runs resolve-thread.sh directly" "$(bash_in 'cd /tmp && ./resolve-thread.sh https://github.com/o/r/pull/1 5001' "$REPO" cold-review:cold-reviewer)"
+hook 0 "author resolves a thread with resolve-thread.sh" "$(bash_in 'bash plugins/cold-review/skills/cold-review/resolve-thread.sh https://github.com/o/r/pull/1 5001' "$REPO" author)"
 hook 0 "reviewer reads with git" "$(bash_in 'git log --oneline -5 && git diff origin/main...HEAD' "$REPO" cold-reviewer)"
 hook 0 "reviewer adds a detached worktree" "$(bash_in 'git worktree add --detach /tmp/rv abc123' "$REPO" cold-reviewer)"
 hook 0 "reviewer writes its review body by heredoc" "$(bash_in "cat > /tmp/review.json <<'JSON'

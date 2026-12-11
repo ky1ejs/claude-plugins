@@ -10,6 +10,7 @@ Progress lives in the team's work management tool (the tracker: Orca, Linear, Ji
 |---|---|
 | `LOOP.md` | How to run (this file). Reused across goals. |
 | `REVIEW.md` | The brief every cold reviewer gets, in the `cold-review` skill from the `cold-review` plugin. Reused across goals. |
+| `ACTION.md` | How an author works through a posted review: each finding's outcome, a reply on its thread, and resolving it. Beside `REVIEW.md` in the `cold-review` skill. Step 8 adds the loop's tracker steps. |
 | `GOAL.template.md` | Your checklist of what a run needs, and where each answer normally comes from. Reused across goals. |
 | `DECISIONS.md` | What a decision holds, when to raise one, and how to read, record and unblock on the answer. Reused across goals. |
 | `trackers/<tool>.md` | How one tracker holds the loop: items, links, statuses, loop state, comments, decisions, assignment. Read only the one for the tool `GOAL.md` names (two for GitHub Issues with a Projects board). You read it, and give it to every author you start. |
@@ -179,13 +180,12 @@ It runs the tests itself and posts one review on the PR with inline comments. Th
 
 ### 8. Author actions every comment
 
-No review comment is dropped. Each one is either fixed in this PR or handed to a follow-up task. Send the author subagent back to the PR (the same one if it is still running, otherwise a fresh one on its current tier with the original brief plus the review, under a new owner ID you write first). It reads the verdict and counts with `harness/review-verdict.sh <pr>`, posts them as a task comment in its own words (only the reviewer writes the `loop-review` marker; the harness refuses any PR review an author posts by command, and the marker in one posted through an MCP review tool), and sets the stage to actioning review. For every comment it does one of these:
+No review comment is dropped. Each one is either fixed in this PR or handed to a follow-up task. Send the author subagent back to the PR (the same one if it is still running, otherwise a fresh one on its current tier with the original brief plus the review, under a new owner ID you write first), and tell it to follow the `cold-review` skill's `ACTION.md`. It reads the verdict and counts with `harness/review-verdict.sh <pr>`, posts them as a task comment in its own words (only the reviewer writes the `loop-review` marker; the harness refuses any PR review an author posts by command, and the marker in one posted through an MCP review tool), and sets the stage to actioning review.
 
-- **Fix it** in this PR. Reply on the thread with what changed and the commit, then resolve the thread.
-- **Hand it to a follow-up task.** This is for non-blocking findings only, when the fix is out of the task's scope or would change more than a few lines: a small fix gets a cheap delta check, a large one a full review (see the end of this step). Create the task in the tracker with the finding, its evidence and the file and lines. Link it as blocked by this task, as step 4 says, never as blocking it, tag it with the goal and mark it as a follow-up. Reply on the thread with the task's ID, then resolve the thread.
-- **Dispute it** with evidence (a test, a command and its output, or the line that shows the finding is wrong). Reply on the thread and leave it unresolved. The next cold reviewer judges the dispute. If the reviewer withdraws the finding, you resolve the thread: the reviewer doesn't resolve threads, and the author may be gone. If not, the finding stands and must be fixed or handed on.
+`ACTION.md` says how it reads the threads, gives every comment one outcome (fix it in this PR, hand it to a follow-up, or dispute it with evidence), replies on each thread and resolves the fixed and handed-on ones. Blocking findings are always fixed in this PR, never handed on. In a loop:
 
-Blocking findings are always fixed in this PR. They are never handed to a follow-up task.
+- **A follow-up is a tracker task.** Handing on is for non-blocking findings only, when the fix is out of the task's scope or would change more than a few lines: a small fix gets a cheap delta check, a large one a full review (see the end of this step). Create the task in the tracker with the finding, its evidence and the file and lines. Link it as blocked by this task, as step 4 says, never as blocking it, tag it with the goal and mark it as a follow-up. The reply on the thread names the task's ID.
+- **A disputed thread stays unresolved.** The next cold reviewer judges the dispute. If the reviewer withdraws the finding, you resolve the thread with `ACTION.md`'s `resolve-thread.sh`: the reviewer doesn't resolve threads, and the author may be gone. If not, the finding stands and must be fixed or handed on.
 
 When every comment is handled, the author posts what it fixed, handed on and disputed as a task comment, sets the stage back to in review, and reports back. Check its replies on the repo host, then set the task's `handled_review` to the ID of the review it actioned. That field is yours, so who posted last on a thread doesn't matter, even when the reviewer and the author share an account.
 
