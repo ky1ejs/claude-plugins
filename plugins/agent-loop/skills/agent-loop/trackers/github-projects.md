@@ -71,7 +71,7 @@ With a board, skip the `loop:` and `size:` labels from `github-issues.md`'s setu
 
 ## Putting items on the board
 
-Add every issue the loop creates for the goal: the goal issue, each task, each follow-up and each decision. The parent adds each task, decision and the goal issue right after creating it, before anything else is written to it. An author creates follow-ups, but only the parent adds them: when it adds a follow-up as a sub-issue of the goal issue (`github-issues.md`), it adds it to the board and sets its fields in the same step. At setup, and whenever a goal starts using a board partway through, also add every open issue with the goal's label that isn't on the board yet, such as a goal issue or a "Confirm goal setup" decision made before the board existed, and set its fields from its labels and stage.
+Add every issue the loop creates for the goal: the goal issue, each task, each follow-up and each decision. The parent adds each task, decision and the goal issue right after creating it, before anything else is written to it. An author creates follow-ups, but only the parent adds them: when it adds a follow-up as a sub-issue of the goal issue (`github-issues.md`), it adds it to the board and sets its fields in the same step. At setup, and whenever a goal starts using a board partway through, also add every open issue with the goal's label that isn't on the board yet, such as a goal issue or a "Confirm goal setup" decision made before the board existed, set its fields from its labels and stage, then remove its `loop:` and `size:` labels.
 
 ```
 gh project item-add <number> --owner <owner> --url <issue-url> --format json --jq .id
@@ -79,7 +79,8 @@ gh project item-add <number> --owner <owner> --url <issue-url> --format json --j
 
 That prints the item's ID (`PVTI_...`). Adding an issue that is already on the board returns its existing item, so the same command finds an item's ID again. Write the first values right after adding:
 
-- **Task or follow-up:** Status Ready, Size from step 2 of `LOOP.md`, and Priority P1. A `main-fix` task gets P0. Reconcile moves a task to Blocked once something blocks it, as `LOOP.md` says.
+- **Task:** Status Ready, Size from step 2 of `LOOP.md`, and Priority P1. A `main-fix` task gets P0. Reconcile moves a task to Blocked once something blocks it, as `LOOP.md` says.
+- **Follow-up:** the same, but Status Blocked, since it is always blocked by its origin task until that task merges.
 - **Decision:** Status Needs human.
 - **Goal issue:** Status In progress.
 
