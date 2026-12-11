@@ -11,9 +11,10 @@
 #   .app  codesign --verify --deep --strict, stapler validate, spctl --assess
 #   .dmg  codesign --verify, stapler validate, spctl --assess (open)
 #   .pkg  pkgutil --check-signature, stapler validate, spctl --assess (install)
-#   .zip  each .app inside: codesign --verify --deep --strict, spctl --assess
+#   .zip  each .app inside: the same as a .app. A zip with no .app inside is a
+#         plain artifact, checked on any OS.
 # An Apple artifact checked on another OS fails, so a release job on Linux
-# can't pass it unverified.
+# can't pass it unverified. Reading a zip's contents needs unzip.
 #
 # Exits 0 when every artifact passes, 1 when any fails, 2 on bad usage.
 
@@ -38,8 +39,8 @@ check_app() {
 }
 
 check_stapled() {
-  local path=$1
-  xcrun stapler validate "$path" >/dev/null 2>&1 || { fail "$path: no valid notarization ticket stapled"; return 1; }
+  local path=$1 label=${2:-$1}
+  xcrun stapler validate "$path" >/dev/null 2>&1 || { fail "$label: no valid notarization ticket stapled"; return 1; }
 }
 
 for artifact in "$@"; do
@@ -53,7 +54,17 @@ for artifact in "$@"; do
   fi
 
   case "$artifact" in
-    *.app|*.app/|*.dmg|*.pkg|*.zip) ;;
+    *.zip)
+      if ! listing=$(unzip -Z1 "$artifact" 2>/dev/null); then
+        fail "$artifact: can't be read as a zip"
+        continue
+      fi
+      if ! printf '%s\n' "$listing" | grep -Eq '(^|/)[^/]+\.app/'; then
+        pass "$artifact: present (no app inside)"
+        continue
+      fi
+      ;;
+    *.app|*.app/|*.dmg|*.pkg) ;;
     *) pass "$artifact: present"; continue ;;
   esac
 
@@ -90,11 +101,12 @@ for artifact in "$@"; do
       while IFS= read -r app; do
         [ -n "$app" ] || continue
         found=1
-        check_app "$app" "$artifact: ${app#"$tmp"/}"
+        label="$artifact: ${app#"$tmp"/}"
+        check_stapled "$app" "$label" && check_app "$app" "$label"
       done <<EOF_APPS
 $(find "$tmp" -maxdepth 3 -type d -name '*.app' -prune)
 EOF_APPS
-      [ "$found" = 1 ] || pass "$artifact: present (no app inside)"
+      [ "$found" = 1 ] || fail "$artifact: lists an app but none unpacked"
       rm -rf "$tmp"
       ;;
   esac

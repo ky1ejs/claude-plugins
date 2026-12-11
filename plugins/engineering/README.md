@@ -83,7 +83,7 @@ The rules work without these. A repo that wants the rules a script can see enfor
 2. Copy `templates/engineering-checks.yml` to `.github/workflows/engineering-checks.yml`, delete the jobs it doesn't want, and pin each action to a commit SHA as its comments say.
 3. Add `scripts/engineering/verify-release-artifacts.sh` with every shipped artifact to the release job, after the build and before upload.
 
-The repo keeps its own copy, so the checks change only when someone copies them again, the same as any pinned dependency. Nothing here needs the agent loop or its harness. The scripts need bash, git and grep; artifact verification needs a macOS runner for Apple artifacts, and fails rather than skips elsewhere.
+The repo keeps its own copy, so the checks change only when someone copies them again, the same as any pinned dependency. Nothing here needs the agent loop or its harness. The scripts need bash, git, grep and awk, and artifact verification also needs unzip. Apple artifacts need a macOS runner; elsewhere the check fails rather than skips. A `.zip` with no app inside is a plain artifact and passes on any runner.
 
 | Rule | Check |
 |---|---|
@@ -91,7 +91,7 @@ The repo keeps its own copy, so the checks change only when someone copies them 
 | Verify the shipped artifact in the release job (Apple) | `verify-release-artifacts.sh`: `codesign`, `stapler`, `spctl` for `.app`, `.dmg`, `.pkg` and apps in a `.zip` |
 | Generate the Xcode project; don't commit `.xcodeproj` | `check-apple-project.sh` |
 | Set the deployment target explicitly | `check-apple-project.sh`: `deploymentTarget` in `project.yml`, `deploymentTargets` in `Project.swift` |
-| Pin the Xcode version in CI | `check-apple-project.sh`: every workflow on a macOS runner selects an Xcode |
+| Pin the Xcode version in CI | `check-apple-project.sh`: every job on a macOS runner, including a matrix that lists one, selects an Xcode |
 | Pin each dependency to an exact version or revision | `check-actions-pinned.sh` for GitHub Actions; package managers' own lockfile checks for the rest |
 
-The rest are judgment, and the cold reviewer checks them on every pull request. Two Security rules sit in the repo host's settings rather than in CI: restricting the signing environment to the default branch, and withholding pull request credentials from forks. Set them there.
+These scripts don't cover the other rules yet, though some could be scripted later, such as strict concurrency and pinning the project generator and toolchain versions. Until then the cold reviewer checks them on every pull request. Two Security rules sit in the repo host's settings rather than in CI: restricting the signing environment to the default branch, and withholding pull request credentials from forks. Set them there.

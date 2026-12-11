@@ -48,6 +48,12 @@ cat >"$BIN/ditto" <<'STUB'
 case "$3" in *noapp*) exit 0 ;; esac
 mkdir -p "$4/Example.app/Contents"
 STUB
+cat >"$BIN/unzip" <<'STUB'
+#!/usr/bin/env bash
+# unzip -Z1 <zip>: list an app unless the zip is named *noapp*.
+[ "${FAIL_UNZIP:-0}" = 1 ] && exit 9
+case "$2" in *noapp*) echo "notes.txt" ;; *) printf 'Example.app/\nExample.app/Contents/\n' ;; esac
+STUB
 chmod +x "$BIN"/*
 export PATH="$BIN:$PATH"
 
@@ -68,6 +74,17 @@ expect "empty artifact" 1 "$V" "$A/empty.dmg"
 expect "plain file present" 0 "$V" "$A/notes.txt"
 expect "all Apple artifacts pass" 0 "$V" "$A/Example.app" "$A/Example.dmg" "$A/Example.pkg" "$A/Example.zip"
 expect "zip with no app" 0 "$V" "$A/noapp.zip"
+expect "zip with no app off macOS" 0 env STUB_OS=Linux "$V" "$A/noapp.zip"
+expect "zip with an app off macOS" 1 env STUB_OS=Linux "$V" "$A/Example.zip"
+expect "unreadable zip" 1 env FAIL_UNZIP=1 "$V" "$A/noapp.zip"
+expect "zipped app not stapled" 1 env FAIL_STAPLER=1 "$V" "$A/Example.zip"
+expect "zipped app codesign fails" 1 env FAIL_CODESIGN=1 "$V" "$A/Example.zip"
+expect "app codesign fails" 1 env FAIL_CODESIGN=1 "$V" "$A/Example.app"
+expect "app rejected" 1 env FAIL_SPCTL=1 "$V" "$A/Example.app"
+expect "dmg not stapled" 1 env FAIL_STAPLER=1 "$V" "$A/Example.dmg"
+expect "dmg rejected" 1 env FAIL_SPCTL=1 "$V" "$A/Example.dmg"
+expect "pkg not stapled" 1 env FAIL_STAPLER=1 "$V" "$A/Example.pkg"
+expect "pkg rejected" 1 env FAIL_SPCTL=1 "$V" "$A/Example.pkg"
 expect "Apple artifact off macOS" 1 env STUB_OS=Linux "$V" "$A/Example.dmg"
 expect "plain file off macOS" 0 env STUB_OS=Linux "$V" "$A/notes.txt"
 expect "dmg codesign fails" 1 env FAIL_CODESIGN=1 "$V" "$A/Example.dmg"
@@ -123,6 +140,36 @@ echo readme >"$R/README.md"
 commit_all "$R"
 expect "no generator spec" 1 "$P" "$R"
 
+mac_repo() { # mac_repo <workflow text>: a repo with a good spec and that workflow
+  new_repo "$R"
+  mkdir -p "$R/.github/workflows" "$R/sub"
+  printf 'options:\n  deploymentTarget:\n    macOS: "14.0"\n' >"$R/project.yml"
+  printf '%b' "$1" >"$R/.github/workflows/ci.yml"
+  echo x >"$R/sub/file"
+  commit_all "$R"
+}
+mac_repo 'jobs:\n  build:\n    runs-on: [self-hosted, macOS, ARM64]\n    steps:\n      - run: xcodebuild\n'
+expect "self-hosted macOS label list" 1 "$P" "$R"
+mac_repo 'jobs:\n  build:\n    runs-on:\n      - self-hosted\n      - macOS\n    steps:\n      - run: xcodebuild\n'
+expect "runs-on as a block list" 1 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - run: sudo xcode-select -s /Applications/Xcode_16.2.app\n  b:\n    runs-on: macos-15\n    steps:\n      - run: xcodebuild\n'
+expect "one of two macOS jobs selects no Xcode" 1 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - run: xcode-select -p\n'
+expect "xcode-select -p only prints" 1 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      # sudo xcode-select -s /Applications/Xcode_16.2.app\n      - run: xcodebuild\n'
+expect "selection only in a comment" 1 "$P" "$R"
+mac_repo 'env:\n  DEVELOPER_DIR: /Applications/Xcode_16.2.app/Contents/Developer\njobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - run: xcodebuild\n'
+expect "workflow-level DEVELOPER_DIR" 0 "$P" "$R"
+# shellcheck disable=SC2016 # the expression is workflow text, not shell
+mac_repo 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, macos-15]\n    runs-on: ${{ matrix.os }}\n    steps:\n      - run: make\n'
+expect "macOS through a matrix" 1 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n'
+expect "Linux-only job" 0 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - uses: maxim-lobanov/setup-xcode@0123456789abcdef0123456789abcdef01234567\n'
+expect "setup-xcode selects" 0 "$P" "$R"
+expect "run from a subfolder" 0 "$P" "$R/sub"
+expect "outside a git checkout" 2 "$P" "$WORK/artifacts"
+
 # check-actions-pinned.sh
 K="$CHECKS/check-actions-pinned.sh"
 SHA=0123456789abcdef0123456789abcdef01234567
@@ -147,6 +194,17 @@ new_repo "$R"
 echo readme >"$R/README.md"
 commit_all "$R"
 expect "no workflows" 0 "$K" "$R"
+expect "pin check outside a git checkout" 2 "$K" "$WORK/artifacts"
+
+new_repo "$R"
+mkdir -p "$R/.github/workflows" "$R/sub"
+printf 'jobs:\r\n  a:\r\n    steps:\r\n      - uses: actions/checkout@%s   \r\n      - uses: actions/cache@v4\r\n' "$SHA" >"$R/.github/workflows/ci.yml"
+echo x >"$R/sub/file"
+commit_all "$R"
+expect "CRLF and trailing spaces still read; tag caught from a subfolder" 1 "$K" "$R/sub"
+if ! grep -q "actions/cache@v4" "$WORK/out" || grep -q "checkout" "$WORK/out"; then
+  FAILS=$((FAILS + 1)); echo "FAIL: CRLF pin misread"; cat "$WORK/out"
+fi
 
 echo
 echo "$PASS passed, $FAILS failed"

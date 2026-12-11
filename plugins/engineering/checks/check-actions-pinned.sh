@@ -4,25 +4,28 @@
 # Dependencies). A tag such as v4 can be moved to other code; a commit SHA
 # can't.
 #
-# Usage: check-actions-pinned.sh [repo dir]   (default: the current folder)
-# Local actions (./path) and docker:// images are skipped. Exits 0 when every
-# reference is pinned, 1 when any isn't.
+# Usage: check-actions-pinned.sh [folder in the repo]   (default: the current
+# folder). It checks the whole repo that folder is in, and fails outside a git
+# checkout. Local actions (./path) and docker:// images are skipped. Exits 0
+# when every reference is pinned, 1 when any isn't, 2 when it can't run.
 
 set -u
 
 DIR=${1:-.}
-cd "$DIR" || { echo "check-actions-pinned: can't open $DIR" >&2; exit 2; }
+ROOT=$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null) \
+  || { echo "check-actions-pinned: $DIR isn't in a git checkout" >&2; exit 2; }
+cd "$ROOT" || exit 2
 
 FAILED=0
 COUNT=0
-files=$(git ls-files -- '.github/workflows/*.yml' '.github/workflows/*.yaml' 'action.yml' 'action.yaml' '*/action.yml' '*/action.yaml' 2>/dev/null)
+files=$(git ls-files -- '.github/workflows/*.yml' '.github/workflows/*.yaml' 'action.yml' 'action.yaml' '*/action.yml' '*/action.yaml')
 
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   while IFS= read -r hit; do
     [ -n "$hit" ] || continue
     line=${hit%%:*}
-    ref=$(printf '%s\n' "${hit#*:}" | sed -E 's/^[[:space:]]*-?[[:space:]]*uses:[[:space:]]*//; s/[[:space:]]+#.*$//; s/^["'\'']//; s/["'\'']$//')
+    ref=$(printf '%s\n' "${hit#*:}" | sed -E 's/^[[:space:]]*-?[[:space:]]*uses:[[:space:]]*//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//; s/^["'\'']//; s/["'\'']$//')
     case "$ref" in
       ./*|docker://*) continue ;;
     esac
@@ -32,7 +35,7 @@ while IFS= read -r f; do
       FAILED=1
     fi
   done <<EOF_HITS
-$(grep -nE '^[[:space:]]*-?[[:space:]]*uses:' "$f")
+$(tr -d '\r' <"$f" | grep -nE '^[[:space:]]*-?[[:space:]]*uses:')
 EOF_HITS
 done <<EOF_FILES
 $files
