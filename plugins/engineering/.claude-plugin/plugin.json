@@ -1,7 +1,7 @@
 {
   "name": "engineering",
   "displayName": "Engineering Rules",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Engineering defaults, each with its reason, for starting or extending a project: shipping, repository layout and scripts, when to add a dependency, designing so an agent can verify its own work, tokens and secrets, and iOS and macOS setup. One line in a repo's AGENTS.md makes every session read them",
   "author": {
     "name": "Kyle Satti",
