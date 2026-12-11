@@ -4,7 +4,7 @@ Engineering defaults for starting or extending a project, each with the reason b
 
 The rules are plain text in one skill. They reach a session in three ways, and none of them needs hooks or the agent loop's harness:
 
-1. **One line in the repo's `AGENTS.md`**, which every supported agent loads at the start of every session. It names when to read the rules and where they are. This is the only way that reaches every session.
+1. **One line in the repo's `AGENTS.md`**, which every supported agent can load at the start of every session; the table below says where that needs a setting or an extra step. It names when to read the rules and where they are. This is the only way that reaches every session.
 2. **The skill itself**, where the plugin is installed. Every supported agent lists installed skills by name and description and loads one when the task matches, but that choice is the model's, so on its own it can miss.
 3. **The agent loop and the cold reviewer.** The loop's authors read the areas their task touches, and the cold reviewer checks each pull request against them, so a broken rule becomes a review finding, not just advice.
 
@@ -48,6 +48,9 @@ It doesn't reach:
 - an agent that reads neither `AGENTS.md` nor installed skills
 - a session that has neither the plugin nor web access: it sees the line but can't open the rules
 - a repo that hasn't added the line, unless the agent happens to pick the skill from its description
+- Claude Code in a repo with a `CLAUDE.md` that doesn't import `@AGENTS.md`
+- VS Code chat with `chat.useAgentsMdFile` off
+- a subagent started without the project's instructions, unless whoever starts it passes the line on
 
 ### Installing the skill for every session in a repo
 

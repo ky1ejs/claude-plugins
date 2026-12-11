@@ -82,7 +82,7 @@ Setup (steps 1 to 4) runs once at the start of a goal, and again for any task ad
 The human starts the loop with a prompt or a resource: a sentence, a doc, a note, or a tracker item. Work out everything else you can, and ask only for what you can't.
 
 1. **Read what you were given**, and anything it links to directly. It is the human's description of the goal.
-2. **Read the repo:** its agent guidance (`AGENTS.md` or similar), README, CI config and build files for the build and test commands, recent merged PRs for conventions, the code the goal touches, and `.loop/settings.md` if an earlier goal left one. Then read the `engineering` skill's index and the areas the goal touches, from the `engineering` plugin: its rules shape the tasks, and some need a person first, such as signing identities or a storage bucket. If the skill isn't available to you, say so in the intake batch and carry on without it.
+2. **Read the repo:** its agent guidance (`AGENTS.md` or similar), README, CI config and build files for the build and test commands, recent merged PRs for conventions, the code the goal touches, and `.loop/settings.md` if an earlier goal left one. Then read the `engineering` skill's index and the areas the goal touches, from the `engineering` plugin: its rules shape the tasks, and some need a person first, such as signing identities or a storage bucket. If the skill isn't available but the repo's agent guidance gives an address for the rules, read them there. If you have neither, say so in the intake batch and carry on without them.
 3. **Fill the checklist** in `GOAL.template.md`. Mark each field with its source: given, settings, inferred (with the evidence), default, or missing.
 4. **Ask once, for the gaps only.** Put in one batch every missing field, every inferred field the checklist marks **confirm**, and the **Done when** checks unless the human gave them word for word. Show your draft answer beside each question so most can be answered with a yes. Don't ask anything the repo, the settings file or a default settles.
    - If you can decompose without the answers, do steps 2 to 4 first and put step 3's decisions in the same batch, so the human is asked once.
@@ -153,7 +153,7 @@ Pick the model from the task's size: the fast tier for small tasks, the strong t
 - its worktree and branch, and the build and test commands
 - to commit and push its branch after each working step, so a removed worktree loses little
 - the repo's agent guidance
-- the `engineering` skill, when it is available, with the areas the task touches: the author reads them before it writes code, and says in the PR which rule it departs from and why
+- the `engineering` skill, or the address the repo's agent guidance gives for its rules when the skill isn't available, with the areas the task touches: the author reads them before it writes code, and says in the PR which rule it departs from and why
 - its task item, its owner ID, and its part of the tracker as "Tracker conventions" sets out, with the tracker guide (`trackers/<tool>.md`, both guides for GitHub Issues with a board) for how those writes look in the tool `GOAL.md` names
 - the PR media setting, for captures of visible changes (item 3 below)
 - the report form under "Keeping your context small", for every report back
