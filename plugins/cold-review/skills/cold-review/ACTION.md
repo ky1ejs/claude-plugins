@@ -15,7 +15,16 @@ The scripts named here sit beside this file.
 
 Run `bash review-threads.sh <pr-url>`. It lists the threads of every review with a `loop-review` line on the PR, from every round, because a re-review judges earlier findings on their own threads rather than opening new ones. For each thread it prints the comment ID, the review that opened it, file, line, label, text, replies oldest first, and whether the thread is resolved. Pass a review ID as a second argument to list only that review's threads.
 
-Skip a thread that is resolved, or whose newest reply gives an outcome with no newer objection from the reviewer. Where the reviewer's newest reply withdraws the finding, resolve the thread (step 6). Where it says the finding still stands, the finding is open again: pick a new outcome, and fix it if it is blocking. Work through every other thread. A point in the newest review's summary that has no thread of its own is a finding too (step 5).
+Go by the thread's newest reply. Tell the reviewer's replies from the author's by what they say, not by their account: both often post as the same one.
+
+- **Resolved thread:** skip it.
+- **An outcome (fixed, handed on, disputed), with nothing newer:** skip it; the next review judges it.
+- **The reviewer confirms a fix or accepts a follow-up:** resolve the thread (step 6), or list it as still to resolve if that fails. Don't work it again.
+- **The reviewer withdraws the finding:** resolve the thread (step 6).
+- **The reviewer says the finding still stands:** the finding is open again. Pick a new outcome, and fix it if it is blocking.
+- **No reply yet:** work through it.
+
+A point in the newest review's summary that has no thread of its own is a finding too (step 5).
 
 ## 2. Check you can change the PR
 
@@ -64,7 +73,7 @@ Never write a `loop-review` line, and never edit, dismiss or approve a review.
 
 ## 6. Resolve fixed and handed-on threads
 
-For each thread you fixed or handed on, and each one whose finding the reviewer withdrew, run `bash resolve-thread.sh <pr-url> <comment-id>`.
+For each thread you fixed or handed on, and each one where the reviewer confirmed the outcome or withdrew the finding, run `bash resolve-thread.sh <pr-url> <comment-id>`.
 
 Leave disputed threads open. The next cold review judges each dispute. If it withdraws the finding on its thread, whoever actions that review resolves the thread. If not, the finding stands and must be fixed or handed on.
 
