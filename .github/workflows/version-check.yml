@@ -41,3 +41,6 @@ jobs:
 
       - name: Cold-review tests
         run: plugins/cold-review/tests/run.sh
+
+      - name: Engineering checks tests
+        run: plugins/engineering/tests/run.sh
