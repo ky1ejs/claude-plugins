@@ -17,7 +17,7 @@ Checked against Orca's source (`ky1ejs/orca` at commit `999ab9d`) on 2026-12-10:
 | comments | no. Tasks have an audit trail in the GraphQL API, but `get_task` doesn't return it. |
 | assignees | workspace members only. There are no bot or app users. |
 | PR links | yes: Orca's GitHub app links a PR to a task by the task's display ID in the PR's title or head branch, and `get_task` returns the task's PRs |
-| an overview | a project's page lists its tasks grouped by status, with priority, assignee, labels, PRs and CI. There is no board, roadmap or dependency graph view, and a blocked task shows under Todo with its `blocked` label. |
+| an overview | a project's page lists its tasks grouped by status, with priority, assignee, a PR count, and labels as colour dots named on hover. There is no board, roadmap or dependency graph view, and a blocked task shows under Todo, told apart only by its `blocked` label's dot. |
 
 So the loop leans on the description for everything Orca has no field for: the round log, task comments, decision answers and loop state.
 
@@ -25,10 +25,10 @@ So the loop leans on the description for everything Orca has no field for: the r
 
 The remote MCP server is `https://orca-api.fly.dev/mcp`. It takes two kinds of sign-in:
 
-- **OAuth**, through the MCP client's own sign-in (in Claude Code, `/mcp`, then **Authenticate**). The client refreshes its access token by itself, but the refresh token ends 90 days after the sign-in, so someone signs in again every 90 days.
+- **OAuth**, through the MCP client's own sign-in flow, which opens Orca's sign-in page in a browser. The client refreshes its access token by itself, but the refresh token ends 90 days after the sign-in, so someone signs in again every 90 days.
 - **A static session token** from Orca's `login` mutation, sent as `Authorization: Bearer <token>`. It ends after 30 days.
 
-A workspace API key (`orca_…`) doesn't work here: Orca's public API takes it for creating tasks only, and `/mcp` refuses it. Either sign-in has no scopes, so the loop can do anything that account can do in Orca, in every workspace it belongs to. On a host that runs the loop unattended, sign in as a separate account that is a member of the goal's workspace only ("Assignment", below).
+A workspace API key (`orca_…`) doesn't work here: it is for Orca's public task-intake API (creating tasks, and deleting the tasks made for an external user), and `/mcp` refuses it. Either sign-in has no scopes, so the loop can do anything that account can do in Orca, in every workspace it belongs to. On a host that runs the loop unattended, sign in as a separate account that is a member of the goal's workspace only ("Assignment", below).
 
 The tools the loop uses:
 
@@ -106,7 +106,7 @@ A decision is a task in the goal's project:
 - To ask a follow-up question on an unclear answer, in one `update_task` write the question in the log and set it back to `TODO`. Leave their answer where it is: it is the record of what they said.
 - An answer the human gave in an interactive session goes under `## Answer` as `Answered by the human in this session (<date>): "<their words>"`, written in the same `update_task` that sets the decision to `DONE`. This is the one time the loop writes under `## Answer`, so the reader finds the answer there like any other.
 
-Orca's source has no notification for an assignment or a status change (its app notifies only of workspace invitations), and the loop usually writes as the human's own account anyway. So notify as the settings say, and at intake ask the human how they want to hear about decisions: the tracker-notification default doesn't work in Orca.
+Orca's source has no notification for an assignment or a status change (its app notifies only of workspace invitations), so assigning a decision tells the decider nothing. Notify as the settings say, and at intake ask the human how they want to hear about decisions: the tracker-notification default doesn't work in Orca.
 
 ## Dependencies and the open-blocker check
 
@@ -140,7 +140,7 @@ The description's last line, `loop-state: {...}`, as `LOOP.md` shows, below the 
 
 Orca has no bot users, and `assigneeId` must be a workspace member. The loop state's `owner` names the author that holds a task, and is the source of truth either way.
 
-- **With a separate account** (the choice for an unattended host, "Connecting"): the human makes an Orca account for the loop and invites it to the goal's workspace only, which are their steps in Orca. The loop signs in as it. Name it in the settings, assign a task to it while an author holds the task, and clear the assignee when the task is released, merged or cancelled. The project's page then shows which tasks the loop holds.
+- **With a separate account** (the choice for an unattended host, "Connecting"): this is the agent's tracker user that `LOOP.md` assigns tasks to. The human makes it and invites it to the goal's workspace only. Registering takes the Orca instance's invite code and an email address of the account's own, and the account then accepts the workspace invitation; all of these are the human's steps in Orca. The loop signs in as it, and the settings name it. Assign and release tasks as `LOOP.md` says.
 - **Without one:** the loop writes as the human's account. Leave the assignee alone and add the `loop-owned` label while an author holds the task.
 
 An author's log lines carry its owner ID, so the parent's and the human's lines can be told apart even on one account.
