@@ -23,7 +23,7 @@ Read only the area your task touches. Each file beside this one is one area:
 
 ## Reviewing against them
 
-A reviewer reads the areas a pull request touches and checks the change against them. A rule the change breaks with no stated reason is a finding: blocking when it breaks a Security rule or a rule the repo's own guidance adopts, non-blocking otherwise. A stated reason that holds is not a finding.
+A reviewer reads the areas a pull request touches and checks the change against them. A rule the change breaks with no stated reason is a finding: blocking when it breaks a Security rule or a rule the repo adopts, non-blocking otherwise. A repo adopts a rule when its agent guidance or a decision record names that rule as required; the one-line pointer to these rules adopts none. A stated reason that holds is not a finding.
 
 ## Where these rules live
 

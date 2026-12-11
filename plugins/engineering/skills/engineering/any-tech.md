@@ -5,8 +5,8 @@ Rules for every project, whatever its language or platform.
 ## Shipping
 
 - **Add the update channel before the first user installs.** Sparkle for macOS, TestFlight for iOS (unless the build is only a proof of concept), a deploy for a service. A user on a build with no updater is stranded.
-- **A release is complete only when every expected artifact exists and passes verification.** The release job checks this and fails otherwise.
-- **Generate release notes from pull request titles.** So each pull request's title must describe the change to a user.
+- **A release is complete only when every expected artifact exists and passes verification.** A release with a missing or unverified artifact reaches some users broken, or not at all, and nobody notices until they report it. The release job checks this and fails otherwise.
+- **Generate release notes from pull request titles.** Hand-written notes get skipped or drift from what shipped. So each pull request's title must describe the change to a user.
 - **Add crash and error reporting in the first release.** Without it, the first crash a user hits is invisible to you and to any agent fixing it.
 
 ## Repository
@@ -34,9 +34,9 @@ Don't add one when:
 
 For every dependency you add:
 
-- Pin it to an exact version or revision, and check a hash where the tool allows it.
-- State in the pull request why it was added and what the alternative was.
-- Check its license.
+- Pin it to an exact version or revision, and check a hash where the tool allows it. A range lets CI and a dev machine resolve different code, and a hash stops a changed release from slipping in under the same version.
+- State in the pull request why it was added and what the alternative was. A dependency is hard to remove later, so the next person needs the reason to judge whether it still holds.
+- Check its license. Some licenses put terms on the whole app, which is costly to find out after release.
 
 ## Design for verification
 
@@ -47,4 +47,5 @@ For every dependency you add:
 ## Security
 
 - **Request the least-privileged scopes and tokens that work.** A token that can do more than the job needs turns any mistake or leak into a bigger one.
-- **Keep signing keys and secrets in a protected CI environment restricted to the default branch.** Agents never read, print or handle them.
+- **Keep signing keys and release secrets in a protected CI environment restricted to the default branch.** A workflow on any other branch can be changed by whoever opens it, so it could read or leak the key. Agents never read, print or handle them.
+- **Give a credential that pull request builds need the least it can do.** Some CI jobs on pull requests need a credential, such as one that uploads review evidence. Make it short-lived (for example through OIDC) or write-only and scoped to one path, never usable for signing or release, and never given to builds from forks. Such a credential is the stated exception to the default-branch rule above.
