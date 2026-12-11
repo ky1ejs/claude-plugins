@@ -25,7 +25,7 @@ So the loop leans on the description for everything Orca has no field for: the r
 
 The remote MCP server is `https://orca-api.fly.dev/mcp`. It takes two kinds of sign-in:
 
-- **OAuth**, through the MCP client's own sign-in flow, which opens Orca's sign-in page in a browser. The client refreshes its access token by itself, but the refresh token ends 90 days after the sign-in, so someone signs in again every 90 days. Orca rotates the refresh token on every use, and reusing a rotated token more than 30 seconds later revokes every token from that sign-in. So two loop processes must not hold copies of one sign-in's tokens; give each host one loop process, or each process its own sign-in. This is from Orca's docs and hasn't been tried with parallel processes.
+- **OAuth**, through the MCP client's own sign-in flow, which opens Orca's sign-in page in a browser. The client refreshes its access token by itself, but the refresh token ends 90 days after the sign-in, so someone signs in again every 90 days. Orca rotates the refresh token on every use, and reusing a rotated token more than 30 seconds later revokes every token from that sign-in. So no two processes may hold copies of one sign-in's tokens, an author that runs in a process of its own included: give each such process its own sign-in. This is from Orca's docs and hasn't been tried with parallel processes.
 - **A static session token** from Orca's `login` mutation, sent as `Authorization: Bearer <token>`. It ends after 30 days.
 
 A workspace API key (`orca_…`) doesn't work here: it is for Orca's public task-intake API (creating tasks, and deleting the tasks made for an external user), and `/mcp` refuses it. Either sign-in has no scopes, so the loop can do anything that account can do in Orca, in every workspace it belongs to. On a host that runs the loop unattended, sign in as a separate account that belongs to no workspace but the goal's and the `Personal` one Orca makes for every new account ("Assignment", below).
@@ -42,10 +42,10 @@ Orca's local MCP server also has `get_current_task` and `update_task_status`, fo
 
 ## Setup at intake
 
-1. **Workspace.** `list_workspaces`, and pick the goal's workspace by name: a separate loop account also lists its own `Personal` workspace. Display IDs use the workspace's slug, such as `CUT-42`.
+1. **Workspace.** `list_workspaces`, and pick the goal's workspace by its slug, not its name: names aren't unique, and a separate loop account also lists its own `Personal` workspace. Display IDs use the workspace's slug, such as `CUT-42`.
 2. **Labels.** `list_labels` and look for: `goal`, `needs-human`, `loop-read`, `follow-up`, `main-fix`, `loop-owned`, `blocked`, `size:small` and `size:large`. The MCP server can't create labels, so put any that are missing in the intake batch for the human to create in Orca. Outside an interactive session, the "Confirm goal setup" decision lists them in What to do; it is found by its title like every decision (below), so it needs no label. Nothing is authored until every label exists.
 3. **Label the goal task.** If the goal task was created before the labels existed, add `goal` to it as soon as they do, before anything else is assigned. Until then, recognise it as the one task whose title starts `Goal:`.
-4. **Settings.** Write the label IDs and the decider's user ID into the settings, so no later step has to look them up.
+4. **Settings.** Write the workspace ID, the label IDs and the decider's user ID into the settings, so no later step has to look them up.
 5. **Automations.** Two workspace settings move tasks on their own: **auto in review on PR open** (off by default) sets a task to `IN_REVIEW` when a non-draft PR linked to it opens, and **auto close on merge** (on by default) sets it to `DONE` when its last open PR merges, and back to `IN_REVIEW` if a PR is reopened. Both match what the loop would write, so leave them as they are. Read them as claims like any other status: the repo host still wins. Auto close can set a task to `DONE` before the loop's close-out, or for a PR outside the loop that names the task's ID, so reconcile lists done tasks whose stage isn't `merged` (LOOP.md step 5).
 
 ## The goal
