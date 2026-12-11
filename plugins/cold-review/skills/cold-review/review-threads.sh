@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# review-threads.sh — Lists the threads one review opened on a PR, with every
-# reply and whether each thread is resolved, so whoever actions the review
+# review-threads.sh — Lists the threads cold reviews opened on a PR, with every
+# reply and whether each thread is resolved, so whoever actions a review
 # (ACTION.md) can work through all of them.
 #
 # Usage: bash review-threads.sh <PR_URL> [REVIEW_ID]
 #
-# Without REVIEW_ID it takes the newest review whose body has a loop-review
-# line, which is the newest cold review.
+# Without REVIEW_ID it lists the threads of every review whose body has a
+# loop-review line, which is every cold review on the PR, from every round. A
+# re-review judges earlier findings on their own threads rather than opening
+# new ones, so those threads have to be listed too. "review" is then the
+# newest of those reviews. With REVIEW_ID it lists that one review's threads.
 #
 # Works against github.com and GitHub Enterprise Server: the host comes from
 # the URL. Comments and replies come from the REST API. Whether a thread is
@@ -20,12 +23,13 @@ set -euo pipefail
 #     "pr":     { host, owner, repo, number },
 #     "review": { id, url, commit, body },
 #     "resolvedKnown": true | false,
-#     "threads": [ { commentId, path, line, side, label, body, url,
+#     "threads": [ { commentId, reviewId, path, line, side, label, body, url,
 #                    resolved, replies: [ { id, author, body } ] } ]
 #   }
 # "label" is "blocking", "non-blocking" or null, read from the comment's
 # opening "**blocking**" or "**non-blocking**". "commentId" is the comment
-# to reply to and the one resolve-thread.sh takes.
+# to reply to and the one resolve-thread.sh takes. "reviewId" is the review
+# that opened the thread. Replies are oldest first.
 #
 # Requires: gh (authenticated), jq
 
@@ -68,20 +72,21 @@ pages() {
   done
 }
 
-# --- The review ---
+# --- The review(s) ---
 pages "repos/$OWNER/$REPO/pulls/$NUM/reviews" "$TMP/reviews.json"
 if [[ -n "$REVIEW_ID" ]]; then
   jq --argjson id "$REVIEW_ID" '[.[] | select(.id == $id)] | .[0] // empty' "$TMP/reviews.json" >"$TMP/review.json"
   [[ -s "$TMP/review.json" ]] || die "no review $REVIEW_ID on PR #$NUM"
+  echo "[$REVIEW_ID]" >"$TMP/review-ids.json"
 else
-  jq '[.[] | select((.body // "") | test("<!-- loop-review: "))] | sort_by(.submitted_at // "") | last // empty' \
-    "$TMP/reviews.json" >"$TMP/review.json"
+  jq '[.[] | select((.body // "") | test("<!-- loop-review: "))] | sort_by(.submitted_at // "")' \
+    "$TMP/reviews.json" >"$TMP/loop-reviews.json"
+  jq '.[-1] // empty' "$TMP/loop-reviews.json" >"$TMP/review.json"
   [[ -s "$TMP/review.json" ]] || die "no review with a loop-review line on PR #$NUM; pass the review's ID"
-  REVIEW_ID=$(jq -r '.id' "$TMP/review.json")
+  jq '[.[].id]' "$TMP/loop-reviews.json" >"$TMP/review-ids.json"
 fi
 
-# --- Its comments, and every reply on the PR ---
-pages "repos/$OWNER/$REPO/pulls/$NUM/reviews/$REVIEW_ID/comments" "$TMP/review-comments.json"
+# --- Every review comment and reply on the PR ---
 pages "repos/$OWNER/$REPO/pulls/$NUM/comments" "$TMP/all-comments.json"
 
 # --- Resolved state, where GraphQL is allowed ---
@@ -121,7 +126,7 @@ jq -n \
   --arg host "$HOST" --arg owner "$OWNER" --arg repo "$REPO" --argjson number "$NUM" \
   --argjson known "$resolved_known" \
   --slurpfile review "$TMP/review.json" \
-  --slurpfile mine "$TMP/review-comments.json" \
+  --slurpfile ids "$TMP/review-ids.json" \
   --slurpfile all "$TMP/all-comments.json" \
   --slurpfile resolved "$TMP/resolved.json" '
   def finding_label: if test("^\\s*\\*\\*blocking\\*\\*") then "blocking"
@@ -132,15 +137,18 @@ jq -n \
     review: ($review[0] | {id, url: .html_url, commit: .commit_id, body: (.body // "")}),
     resolvedKnown: $known,
     threads: [
-      $mine[0][] | select(.in_reply_to_id == null) | . as $c | {
+      $all[0][] | select(.in_reply_to_id == null)
+      | select(.pull_request_review_id as $r | $ids[0] | any(.[]; . == $r))
+      | . as $c | {
         commentId: .id,
+        reviewId: .pull_request_review_id,
         path, line: (.line // .original_line), side: (.side // "RIGHT"),
         label: ((.body // "") | finding_label),
         body: (.body // ""),
         url: .html_url,
         resolved: (if $known then ($resolved[0][(.id | tostring)] // false) else null end),
-        replies: [$all[0][] | select(.in_reply_to_id == $c.id)
-                  | {id, author: .user.login, body: (.body // "")}]
+        replies: [$all[0][] | select(.in_reply_to_id == $c.id)] | sort_by(.id)
+                 | map({id, author: .user.login, body: (.body // "")})
       }
     ]
   }'

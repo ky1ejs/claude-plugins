@@ -175,23 +175,40 @@ expect "annotatedDiff names each file" "$(GH_FIXTURE_DIR="$ODD" bash "$SKILL/fet
 # Wrong host fails like an unauthenticated one.
 expect "stops when gh can't reach the host" "$(bash "$BUILD" https://github.com/acme/relay/pull/482 "$T/findings.json" "$T/summary.md" "$T/gh.json" "$HEAD_SHA" 2>&1 >/dev/null | grep -c "gh auth login --hostname github.com")" 1
 
-# review-threads.sh: the newest cold review's threads, their replies and state.
+# review-threads.sh: every cold review's threads, their replies and state.
 THREADS="$SKILL/review-threads.sh"
 RESOLVE="$SKILL/resolve-thread.sh"
 bash "$THREADS" "$URL" >"$T/threads.json" 2>"$T/threads.err"
 expect "review-threads.sh exits 0" "$?" 0
 expect "takes the newest review with a loop-review line" "$(jq '.review.id' "$T/threads.json")" 777001
-expect "lists only that review's threads" "$(jq -c '[.threads[].commentId]' "$T/threads.json")" "[5001,5002]"
+expect "lists only cold reviews' threads" "$(jq -c '[.threads[].commentId]' "$T/threads.json")" "[5001,5002]"
+expect "names the review that opened each thread" "$(jq -c '[.threads[].reviewId] | unique' "$T/threads.json")" "[777001]"
 expect "reads each thread's label" "$(jq -c '[.threads[].label]' "$T/threads.json")" '["blocking","non-blocking"]'
 expect "knows the resolved state" "$(jq -c '[.threads[].resolved]' "$T/threads.json")" "[false,true]"
 expect "attaches replies to their thread" "$(jq -c '[.threads[] | .replies | length]' "$T/threads.json")" "[0,1]"
-expect "takes a review ID" "$(bash "$THREADS" "$URL" 776900 2>/dev/null | jq '.threads | length')" 0
+expect "takes a review ID" "$(bash "$THREADS" "$URL" 776900 2>/dev/null | jq -c '[.threads[].commentId]')" "[6001]"
 expect "stops on a review that isn't there" "$(bash "$THREADS" "$URL" 1 >/dev/null 2>&1; echo $?)" 1
 GH_GRAPHQL_REFUSE=1 bash "$THREADS" "$URL" >"$T/nogql.json" 2>"$T/nogql.err"
 expect "still lists threads without GraphQL" "$(jq '.threads | length' "$T/nogql.json")" 2
 expect "says the resolved state is unknown" "$(jq -c '[.resolvedKnown, .threads[0].resolved]' "$T/nogql.json")" "[false,null]"
 expect "passes on GraphQL's refusal" "$(has 'not allowed' "$T/nogql.err")" yes
 expect "stops on a URL that isn't a PR" "$(bash "$THREADS" https://github.acme-corp.com/acme/relay/issues/1 >/dev/null 2>&1; echo $?)" 1
+
+# A re-review judges earlier findings on their own threads, so those stay listed.
+RE="$T/rereview"
+cp -R "$GH_FIXTURE_DIR" "$RE"
+jq '. + [{"id": 777100, "user": {"login": "reviewer-bot"}, "body": "Verdict: changes needed\n\n<!-- loop-review: {\"verdict\": \"changes needed\", \"blocking\": 2, \"nonblocking\": 0} -->", "state": "COMMENTED", "commit_id": "2222222222222222222222222222222222222222", "submitted_at": "2026-04-11T12:00:00Z", "html_url": "https://github.acme-corp.com/acme/relay/pull/482#pullrequestreview-777100"}]' \
+  "$GH_FIXTURE_DIR/reviews.json" >"$RE/reviews.json"
+jq '. + [
+  {"id": 5005, "pull_request_review_id": 777100, "in_reply_to_id": 5001, "body": "Dispute rejected: still stands.", "user": {"login": "reviewer-bot"}},
+  {"id": 5004, "pull_request_review_id": 777060, "in_reply_to_id": 5001, "body": "Disputed: userId is a number.", "user": {"login": "author"}},
+  {"id": 5101, "pull_request_review_id": 777100, "in_reply_to_id": null, "path": "src/notifier.ts", "line": 40, "body": "**blocking** · correctness: retries never stop.", "user": {"login": "reviewer-bot"}}
+]' "$GH_FIXTURE_DIR/comments.json" >"$RE/comments.json"
+GH_FIXTURE_DIR="$RE" bash "$THREADS" "$URL" >"$T/re.json" 2>/dev/null
+expect "a re-review is the newest review" "$(jq '.review.id' "$T/re.json")" 777100
+expect "keeps the earlier rounds' threads" "$(jq -c '[.threads[].commentId]' "$T/re.json")" "[5001,5002,5101]"
+expect "lists replies oldest first" "$(jq -c '[.threads[0].replies[].id]' "$T/re.json")" "[5004,5005]"
+expect "a review ID lists that review's threads only" "$(GH_FIXTURE_DIR="$RE" bash "$THREADS" "$URL" 777100 2>/dev/null | jq -c '[.threads[].commentId]')" "[5101]"
 
 # resolve-thread.sh: resolves by the thread's first comment.
 export GH_RESOLVE_LOG="$T/resolved.log"

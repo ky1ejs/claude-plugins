@@ -19,8 +19,8 @@ set -euo pipefail
 #   GH_GRAPHQL_REFUSE : if set, every GraphQL call fails like a proxy that
 #                    refuses GraphQL
 #
-# Review threads come from the fixture's reviews.json, review-comments.json,
-# comments.json and threads.json.
+# Review threads come from the fixture's reviews.json, comments.json and
+# threads.json.
 
 FIXTURE_DIR="${GH_FIXTURE_DIR:?GH_FIXTURE_DIR not set}"
 CALL_LOG="${GH_CALL_LOG:-/dev/null}"
@@ -130,7 +130,7 @@ case "$ENDPOINT" in
     ;;
   */pulls/*/reviews/*/comments)
     rid=${ENDPOINT%/comments}; rid=${rid##*/}
-    list review-comments.json | jq --argjson rid "$rid" '[.[] | select(.pull_request_review_id == $rid)]'
+    list comments.json | jq --argjson rid "$rid" '[.[] | select(.pull_request_review_id == $rid)]'
     ;;
   */pulls/*/comments)
     list comments.json

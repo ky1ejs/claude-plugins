@@ -509,6 +509,9 @@ CRED_EOF
       al_add_reason "The cold reviewer only comments: git $sub can change the repo. Check out another commit with git worktree add --detach <temp dir> <sha>."
     fi
   fi
+  if [ "$IS_REVIEWER" = 1 ] && has_word '(.*/)?resolve-thread\.sh' "$ws"; then
+    al_add_reason "The cold reviewer only comments: no resolved threads (resolve-thread.sh)."
+  fi
   if has_word 'gh|.*/gh' "$ws"; then check_gh "$seg"; fi
 }
 
