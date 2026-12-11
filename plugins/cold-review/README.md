@@ -2,6 +2,8 @@
 
 A cold adversarial review of one GitHub pull request, on github.com or GitHub Enterprise Server. The reviewer has never seen how the change was written. It reads the PR, its acceptance criteria and the repo's agent guidance, runs the tests, tries to break the change, and posts one comment-only review: inline comments anchored to the exact diff lines, each labelled blocking or non-blocking, and a summary ending in a machine-readable verdict.
 
+Where the [`engineering`](../engineering/README.md) plugin is installed, or the repo's agent guidance points to its rules, the reviewer also checks the PR against the rules for the areas it touches, and checks the PR's evidence section and "not verified" list.
+
 The reviewer records findings and fixes nothing. Once the review is posted, `ACTION.md` works through every finding: fix it, hand it to a follow-up or dispute it, reply on its thread, and resolve the fixed and handed-on threads. A person's conversation follows it straight after posting; [`agent-loop`](../agent-loop/README.md) hands it to the PR's author.
 
 It replaces the `pr-reviewer` plugin.

@@ -47,6 +47,8 @@ How a tracker holds the loop (goal, tasks, decisions, links, statuses, loop stat
 
 The [`cold-review`](../cold-review/README.md) plugin, installed beside this one: its skill is the reviewer's brief, and it ships the Claude Code reviewer agent. The manifests declare no dependency on it, since whether each client reads one isn't checked, so install both; the loop stops before intake if the `cold-review` skill is missing.
 
+Recommended: the [`engineering`](../engineering/README.md) plugin. Intake reads its rules to plan tasks and the human prerequisites they need, each author reads the areas its task touches, and the cold reviewer checks each PR against them. Without it the loop runs and says so at intake.
+
 `git`, `gh` signed in to the repo host, and `jq`. The scripts run on bash 3.2 or later, so macOS's own bash works. While a run is active and `jq` is missing, the hook blocks every step rather than let one through unchecked.
 
 ## How the harness turns on

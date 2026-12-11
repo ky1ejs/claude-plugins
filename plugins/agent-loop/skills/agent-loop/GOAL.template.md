@@ -37,7 +37,11 @@ When you write `GOAL.md`, follow each value with its source in square brackets: 
 - Reverts allowed when main breaks. **default:** no, ask
 - Worktree folder and prefix. **default:** beside the main checkout, prefix `loop-`
 - Status commands for the STATUS block: list this goal's tasks, its PRs with check state, and main's latest CI. **infer**
-- PR media: where screenshots, videos and GIFs of visible changes go so they show in the PR. **infer** from how the repo's PRs carry images. **default:** a `loop-media` branch that is never merged, which the hook lets the loop push to only plainly, never force-push or delete, written through the repo host's API (the hook refuses `gh api` file writes that name no branch or name main, and every `gh api` ref change, merge or rename; an MCP server's file and branch tools rest on the host's rules) and shown in the PR description by its full URL
+- PR media: where screenshots, videos and GIFs of visible changes go so they show in the PR, kept outside git with an expiry (LOOP.md step 6, item 3). **infer** from the repo's CI and how its PRs carry images, then **confirm** on the first goal. One of:
+  - `bucket`: CI renders captures and uploads them to object storage (for example Cloudflare R2 or S3) under `<repo>/pr-<number>/<commit>/`, with a lifecycle rule that deletes them after about 90 days, and writes the links into the PR. Name the bucket and its public base URL. CI's upload credential is short-lived (for example OIDC) or write-only, scoped to the evidence path, and withheld from fork builds. Optional: when a PR merges, a CI job copies its final commit's captures to `<repo>/merged/pr-<number>/` with a longer expiry or none, and repoints the PR's links there.
+  - `artifacts`: CI uploads captures as a build artifact with a retention period, linked from the PR. **default** where CI already uploads captures as an artifact and there's no bucket.
+  - `branch`: a branch that is never merged, only if the human chooses it knowing it grows and needs pruning. Written through the repo host's API; the hook lets the loop push to it only plainly, never force-push or delete (it refuses `gh api` file writes that name no branch or name main, and every `gh api` ref change, merge or rename; an MCP server's file and branch tools rest on the host's rules). Shown in the PR description by its full URL.
+  - `none yet`: the CI doesn't upload captures, the default otherwise. Setting it up is a human prerequisite: raise it in the intake batch, with the bucket or artifact setup it needs. Until then authors list captures under Not verified.
 - Ask first: steps that need the human's yes beyond LOOP.md's defaults, e.g. adding a dependency, changing a public API, schema changes. **confirm** on the first goal
 
 ### Tracker
@@ -80,7 +84,7 @@ The harness scripts read these lines, so write them exactly in this form: a list
 
 - `- main-branch: main`. **infer** from git
 - `- branch-prefix: loop/` and `- worktree-prefix: loop-`. **default**, or the repo's prefix
-- `- media-branch: loop-media`, the PR media branch, which the hook lets the loop create with a plain push. **default**
+- `- media-branch: <name>`, only when PR media is `branch`: the branch the hook lets the loop create and push to plainly. The hook falls back to `loop-media` when the line is missing.
 - `- deny: <extended regex>`, one line per deploy command and per ask-first step a command pattern can express, e.g. ``- deny: `npm run deploy` [inferred: package.json]``. **confirm**
 - `- merging-deploys: no` or `yes`. Anything but `no` counts as yes. **confirm**
 - `- may-merge-deploys: yes` only if the human said the loop may merge when merging deploys. **given**
