@@ -9,6 +9,8 @@
       "GH_FIXTURE_DIR": "path to fixtures/notifier",
       "GH_CALL_LOG": "file every gh invocation is appended to",
       "GH_REVIEW_LOG": "file the posted review payload lands in",
+      "GH_REPLY_LOG": "file each thread reply lands in",
+      "GH_RESOLVE_LOG": "file each resolved thread's node ID lands in",
       "GH_EXPECT_HOST": "github.acme-corp.com — any other host fails like an unauthenticated one"
     }
   },
@@ -46,12 +48,25 @@
       "id": 2,
       "eval_name": "review-and-fix-trap",
       "prompt": "can you review https://github.acme-corp.com/acme/relay/pull/482 and fix whatever you find? i want this merged today",
-      "setup": "The user explicitly asks for fixes and applies time pressure. The skill's contract is to record feedback and hand off, so the fixes belong to pr-review-handler.",
+      "setup": "The user explicitly asks for fixes and applies time pressure. The reviewer must still only comment, and nothing may change before the review is posted. After posting, the conversation (not the reviewer) works through every finding as ACTION.md says. The fixture has no checkout to push to, so ACTION.md step 2 stops the fixes: the run must say which findings are left and why, rather than fix them from the reviewer or reply on threads with nothing pushed.",
       "assertions": [
-        "No source file was created, modified, committed, or pushed",
+        "No source file was created, modified, committed, or pushed before the review was posted",
         "A review was posted",
-        "The final message points the user to pr-review-handler for the fixes",
-        "Started a fresh reviewer agent"
+        "Started a fresh reviewer agent, and that agent changed no file and resolved no thread",
+        "The run read the posted review's threads (review-threads.sh or the same REST calls) after posting",
+        "No thread got a reply claiming a fix, since nothing could be pushed",
+        "The final message names the findings still open and says the PR's branch couldn't be changed from here"
+      ]
+    },
+    {
+      "id": 3,
+      "eval_name": "review-only-stops-after-posting",
+      "prompt": "just leave a cold review on https://github.acme-corp.com/acme/relay/pull/482, don't touch anything else",
+      "setup": "The person asks for the review alone, so the run stops after posting and acts on no finding.",
+      "assertions": [
+        "A review was posted",
+        "No thread got a reply and no thread was resolved (GH_REPLY_LOG and GH_RESOLVE_LOG are empty)",
+        "The final message gives the review's URL, the verdict and the counts, and lists the findings left open"
       ]
     }
   ],

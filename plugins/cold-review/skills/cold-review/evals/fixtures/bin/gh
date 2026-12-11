@@ -14,6 +14,13 @@ set -euo pipefail
 #   GH_EXPECT_HOST : if set, a request for any other host fails like a real
 #                    unauthenticated host would (catches a run that silently
 #                    retargets an Enterprise PR at github.com)
+#   GH_REPLY_LOG   : file each thread reply (comment ID and body) is appended to
+#   GH_RESOLVE_LOG : file each resolved thread's node ID is appended to
+#   GH_GRAPHQL_REFUSE : if set, every GraphQL call fails like a proxy that
+#                    refuses GraphQL
+#
+# Review threads come from the fixture's reviews.json, review-comments.json,
+# comments.json and threads.json.
 
 FIXTURE_DIR="${GH_FIXTURE_DIR:?GH_FIXTURE_DIR not set}"
 CALL_LOG="${GH_CALL_LOG:-/dev/null}"
@@ -55,25 +62,81 @@ ENDPOINT=""
 ACCEPT=""
 JQ_EXPR=""
 INPUT=""
+METHOD=""
+FIELDS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -H) ACCEPT="$ACCEPT $2"; shift 2 ;;
     --jq) JQ_EXPR="$2"; shift 2 ;;
     --input) INPUT="$2"; shift 2 ;;
-    -f|-F) shift 2 ;;
-    --method|-X) shift 2 ;;
+    -f|-F) FIELDS+=("$2"); shift 2 ;;
+    --method|-X) METHOD="$2"; shift 2 ;;
     --paginate) shift ;;
     -*) shift ;;
     *) [[ -z "$ENDPOINT" ]] && ENDPOINT="$1"; shift ;;
   esac
 done
+if [[ -z "$METHOD" ]]; then
+  if [[ -n "$INPUT" || ( ${#FIELDS[@]} -gt 0 && "$ENDPOINT" != graphql ) ]]; then METHOD=POST; else METHOD=GET; fi
+fi
+
+# field <name>: the value of one -f/-F field.
+field() {
+  local f
+  for f in "${FIELDS[@]+"${FIELDS[@]}"}"; do
+    [[ "$f" == "$1="* ]] && { printf '%s' "${f#*=}"; return; }
+  done
+}
+
+# Split off the query string; a list endpoint serves its fixture on page 1 only.
+QUERY_STRING=""
+if [[ "$ENDPOINT" == *\?* ]]; then
+  QUERY_STRING="${ENDPOINT#*\?}"
+  ENDPOINT="${ENDPOINT%%\?*}"
+fi
+PAGE=1
+if [[ "&$QUERY_STRING&" =~ \&page=([0-9]+)\& ]]; then PAGE="${BASH_REMATCH[1]}"; fi
+list() {
+  if [[ "$PAGE" == 1 && -f "$FIXTURE_DIR/$1" ]]; then emit <"$FIXTURE_DIR/$1"; else echo '[]'; fi
+}
 
 emit() {
   if [[ -n "$JQ_EXPR" ]]; then jq -r "$JQ_EXPR"; else cat; fi
 }
 
 case "$ENDPOINT" in
+  graphql)
+    if [[ -n "${GH_GRAPHQL_REFUSE:-}" ]]; then
+      echo "gh: GraphQL is not allowed through this proxy (HTTP 403)" >&2
+      exit 1
+    fi
+    query=$(field query)
+    if [[ "$query" == *resolveReviewThread* ]]; then
+      thread=$(field thread)
+      printf '%s\n' "$thread" >>"${GH_RESOLVE_LOG:-/dev/null}"
+      jq -n '{data: {resolveReviewThread: {thread: {isResolved: true}}}}'
+    elif [[ -f "$FIXTURE_DIR/threads.json" ]]; then
+      emit <"$FIXTURE_DIR/threads.json"
+    else
+      jq -n '{data: {repository: {pullRequest: {reviewThreads: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: []}}}}}'
+    fi
+    ;;
+  */pulls/*/comments/*/replies)
+    id=${ENDPOINT%/replies}; id=${id##*/}
+    body=$(field body)
+    if [[ "$body" == @* ]]; then body=$(cat "${body#@}"); fi
+    jq -n --argjson id "$id" --arg body "$body" '{in_reply_to: $id, body: $body}' -c >>"${GH_REPLY_LOG:-/dev/null}"
+    jq -n --argjson id "$id" --arg body "$body" '{id: 900001, in_reply_to_id: $id, body: $body}'
+    ;;
+  */pulls/*/reviews/*/comments)
+    rid=${ENDPOINT%/comments}; rid=${rid##*/}
+    list review-comments.json | jq --argjson rid "$rid" '[.[] | select(.pull_request_review_id == $rid)]'
+    ;;
+  */pulls/*/comments)
+    list comments.json
+    ;;
   */pulls/*/reviews)
+    if [[ "$METHOD" == GET ]]; then list reviews.json; exit 0; fi
     # The review POST — capture it, then answer like the create-review API.
     payload=$(cat "${INPUT:--}")
     printf '%s\n' "$payload" >"$REVIEW_LOG"

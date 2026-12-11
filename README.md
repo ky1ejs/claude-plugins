@@ -13,8 +13,8 @@ The repo is still named `claude-plugins` and its catalog `ky1ejs-plugins`. The c
 | [`agent-loop`](plugins/agent-loop/README.md) | Runs a long goal as a loop of tracker tasks, authored to PRs, cold-reviewed and merged, with a harness that enforces the hard stops and the merge gate. Install `cold-review` with it. |
 | [`spec-workflow`](plugins/spec-workflow/README.md) | Spec-driven development: explore an idea, write a spec, review it with personas, execute it. |
 | [`ios-engineer`](plugins/ios-engineer/README.md) | iOS development with SwiftUI guidance and an iOS Simulator MCP server for visual feedback. |
-| [`cold-review`](plugins/cold-review/README.md) | A cold adversarial review of a PR by a reviewer that never saw how it was written: inline comments on the exact lines, on github.com or GitHub Enterprise, comments only. |
-| `pr-review-handler` | Works through a PR's review comments, such as a cold review's: assess, fix, reply, resolve. |
+| [`cold-review`](plugins/cold-review/README.md) | A cold adversarial review of a PR by a reviewer that never saw how it was written: inline comments on the exact lines, on github.com or GitHub Enterprise, comments only. Run from a conversation, it then works through every finding: fix, follow-up or dispute, a reply on each thread, and fixed threads resolved. |
+| `pr-review-handler` | Works through any reviewer's comments on a PR, with a plan you approve first: assess, fix, reply, resolve. |
 | `rebase-main` | Rebases the current branch onto the default branch and resolves conflicts. |
 | [`concise`](plugins/concise/README.md) | Rules and a rewrite skill that lead with the answer and drop filler. |
 
