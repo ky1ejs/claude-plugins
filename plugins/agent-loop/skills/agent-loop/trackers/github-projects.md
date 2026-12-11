@@ -33,7 +33,7 @@ Every command takes the board's owner (`--owner <login>`, a user or an organisat
 ## Setup at intake
 
 1. **Scope.** If `gh auth status` lacks `project`, put `gh auth refresh -s project` in the intake batch.
-2. **The board.** Use the one the settings name. With none named, offer one in the intake batch: "Create a private project `<repo> loop` owned by `<owner>` and link it to `<owner>/<repo>`". On a yes:
+2. **The board.** Use the one the settings name. If the human said yes to a new one at intake (`GOAL.template.md`, Board), create it and link it to the repo:
    ```
    gh project create --owner <owner> --title "<repo> loop" --format json --jq '{number, id, url}'
    ```
@@ -71,7 +71,7 @@ With a board, skip the `loop:` and `size:` labels from `github-issues.md`'s setu
 
 ## Putting items on the board
 
-Add every issue the loop creates for the goal: the goal issue, each task, each follow-up and each decision. Add it right after the issue is created and before anything else is written to it:
+Add every issue the loop creates for the goal: the goal issue, each task, each follow-up and each decision. The parent adds each task, decision and the goal issue right after creating it, before anything else is written to it. An author creates follow-ups, but only the parent adds them: when it adds a follow-up as a sub-issue of the goal issue (`github-issues.md`), it adds it to the board and sets its fields in the same step. At setup, and whenever a goal starts using a board partway through, also add every open issue with the goal's label that isn't on the board yet, such as a goal issue or a "Confirm goal setup" decision made before the board existed, and set its fields from its labels and stage.
 
 ```
 gh project item-add <number> --owner <owner> --url <issue-url> --format json --jq .id
@@ -129,7 +129,7 @@ The parent writes Started, today's date, at a task's first assignment, and Finis
 Paste `github-issues.md`'s issue list, which gives each task's state and close reason, and below it the board's view of the same items:
 
 ```
-gh project item-list <number> --owner <owner> --query "label:<goal-slug>" --limit 200 --format json --jq '.items[] | {number: .content.number, status, priority: .<priority-key>, size: .<size-key>}'
+gh project item-list <number> --owner <owner> --query "label:<goal-slug>" --limit 200 --format json --jq '.items[] | {number: .content.number, status, priority: .["<priority-key>"], size: .["<size-key>"]}'
 ```
 
 Where the two disagree, the issue wins for open, merged and cancelled, and the board wins for the stage of an open task. Archived items may drop out of this list **(unverified)**, which is why the issue list stays the source for done and cancelled.

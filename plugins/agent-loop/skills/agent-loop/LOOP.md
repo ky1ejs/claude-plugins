@@ -12,7 +12,7 @@ Progress lives in the team's work management tool (the tracker: Orca, Linear, Ji
 | `REVIEW.md` | The brief every cold reviewer gets, in the `cold-review` skill from the `cold-review` plugin. Reused across goals. |
 | `GOAL.template.md` | Your checklist of what a run needs, and where each answer normally comes from. Reused across goals. |
 | `DECISIONS.md` | What a decision holds, when to raise one, and how to read, record and unblock on the answer. Reused across goals. |
-| `trackers/<tool>.md` | How one tracker holds the loop: items, links, statuses, loop state, comments, decisions, assignment. Read only the one for the tool `GOAL.md` names. You read it, and give it to every author you start. |
+| `trackers/<tool>.md` | How one tracker holds the loop: items, links, statuses, loop state, comments, decisions, assignment. Read only the one for the tool `GOAL.md` names (two for GitHub Issues with a Projects board). You read it, and give it to every author you start. |
 | `.loop/settings.md` in the repo | Settings every goal in this repo shares: tracker, build and test, merge and deploy rules, models, limits. Drafted by the first goal's intake, confirmed by the human, committed through a PR. |
 | `<run-dir>/GOAL.md` | This run's settings: the repo settings plus anything this goal overrides, and the goal item's ID. You write it at intake. The human never has to. The harness scripts read it. |
 | `<git-common-dir>/loop/active` | The run folder's path, on its first line. While it exists, the plugin's hooks enforce the hard stops and the merge gate in this repo. You write it at intake. Only the human removes it. |
@@ -152,7 +152,7 @@ Pick the model from the task's size: the fast tier for small tasks, the strong t
 - its worktree and branch, and the build and test commands
 - to commit and push its branch after each working step, so a removed worktree loses little
 - the repo's agent guidance
-- its task item, its owner ID, and its part of the tracker as "Tracker conventions" sets out, with the tracker guide (`trackers/<tool>.md`) for how those writes look in the tool `GOAL.md` names
+- its task item, its owner ID, and its part of the tracker as "Tracker conventions" sets out, with the tracker guide (`trackers/<tool>.md`, both guides for GitHub Issues with a board) for how those writes look in the tool `GOAL.md` names
 - the PR media setting, for captures of visible changes (item 3 below)
 - the report form under "Keeping your context small", for every report back
 - the rules: stay in scope, add or update tests that prove the criteria, run the full test suite before opening the PR, never touch main or another task's branch, start no subagents of its own, take no step from "When to ask", and write in the tracker only to its own task and the follow-ups it creates. Force-pushing its own branch after a rebase is fine.
@@ -189,7 +189,7 @@ Blocking findings are always fixed in this PR. They are never handed to a follow
 
 When every comment is handled, the author posts what it fixed, handed on and disputed as a task comment, sets the stage back to in review, and reports back. Check its replies on the repo host, then set the task's `handled_review` to the ID of the review it actioned. That field is yours, so who posted last on a thread doesn't matter, even when the reviewer and the author share an account.
 
-Follow-up tasks go through step 3 and into the graph like any other task, and step 5 takes them first. The goal isn't done until they are merged too.
+Follow-up tasks go through step 3 and into the graph like any other task, and step 5 takes them ahead of other tasks of the same priority. The goal isn't done until they are merged too.
 
 Then pick the next check from what the author did. Measure the PR's own changes against the base branch, so a rebase onto a newer main doesn't count, and measure them since the last full review, so several small rounds can't add up to a large change:
 
