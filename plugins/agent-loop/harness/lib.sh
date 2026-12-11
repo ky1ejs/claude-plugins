@@ -138,12 +138,3 @@ al_finish() {
   al_allow
 }
 
-# The hook's check time limit in seconds: 60, or AL_HOOK_TIME_LIMIT when it
-# is a smaller whole number. The variable can lower the limit, never raise it.
-al_time_limit() {
-  local v=${AL_HOOK_TIME_LIMIT:-}
-  case "$v" in
-    ''|*[!0-9]*) echo 60; return ;;
-  esac
-  if [ "${#v}" -le 2 ] && [ "$v" -lt 60 ]; then echo "$v"; else echo 60; fi
-}

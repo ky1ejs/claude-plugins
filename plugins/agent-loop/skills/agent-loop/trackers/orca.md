@@ -105,7 +105,7 @@ Orca's source has no notification for an assignment or a status change (its app 
 - **Linking:** `link_tasks(sourceTaskId: <blocker>, targetTaskId: <blocked>, type: BLOCKS)`. Use UUIDs, not display IDs. Unlink with `unlink_tasks`.
 - **Reading:** `get_task` returns `relationships`, each with a `displayType` (`BLOCKS`, `BLOCKED_BY`, `RELATES_TO`, and so on) and the `relatedTask`'s `id`, `displayId`, `title` and `status`. A task's blockers are its `BLOCKED_BY` relationships.
 - **Open blocker:** a `BLOCKED_BY` related task whose status is not `DONE` or `CANCELLED`. A closed blocker stays linked but no longer blocks. A decision is the exception: it blocks until it carries `loop-read`, whatever its status (`DECISIONS.md`).
-- **Same files:** two tasks that expect to touch the same files get a `BLOCKS` link from the one to run first.
+- **Same files:** touching the same files is no reason for a link on its own (LOOP.md step 4).
 
 ## Statuses
 
