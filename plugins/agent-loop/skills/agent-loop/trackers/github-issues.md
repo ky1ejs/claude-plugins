@@ -10,7 +10,7 @@ This mapping is the one the `ky1ejs/pr-bar` loop ran its goals on (its `.loop/se
 |---|---|
 | a goal item | an issue with **sub-issues** (up to 100 per parent) |
 | dependency links | **issue dependencies**: "blocked by" and "blocking", up to 50 of each per issue |
-| statuses | open and closed, with a close reason (`completed`, `not_planned`, `duplicate`). Richer statuses only through a Projects board. |
+| statuses | open and closed, with a close reason (`completed`, `not_planned`, `duplicate`). Richer statuses only through a Projects board (`github-projects.md`). |
 | labels | yes, and the loop can create them |
 | custom fields | org-level issue fields on organisation repos only. A personal repo has none. |
 | comments | yes, with the author's account type (`User` or `Bot`) |
@@ -24,7 +24,7 @@ Sub-issue and dependency endpoints take the issue's numeric `id`, not its `numbe
 
 ## Setup at intake
 
-Create the labels if they don't exist (`gh label create <name> -R <owner>/<repo>`): `goal`, the goal's slug, `needs-human`, `loop-read`, `follow-up`, `main-fix`, `loop-owned`, `loop:ready`, `loop:blocked`, `loop:in-progress`, `loop:in-review`, and `size:small` and `size:large`. Creating a label in the loop's own tracker repo is part of creating this goal's items; in another team's repo, ask first.
+Create the labels if they don't exist (`gh label create <name> -R <owner>/<repo>`): `goal`, the goal's slug, `needs-human`, `loop-read`, `follow-up`, `main-fix`, `loop-owned`, `loop:ready`, `loop:blocked`, `loop:in-progress`, `loop:in-review`, and `size:small` and `size:large`. With a Projects board, skip the `loop:` and `size:` labels: the board's fields hold them (`github-projects.md`). Creating a label in the loop's own tracker repo is part of creating this goal's items; in another team's repo, ask first.
 
 ## The goal
 
@@ -32,7 +32,7 @@ An issue labelled `goal` and the goal's slug, titled `Goal: <the goal>`. Its des
 
 ## Task items
 
-- An issue labelled with the goal's slug and its size, then added as a sub-issue of the goal issue: `gh api repos/<owner>/<repo>/issues/<goal-number>/sub_issues -F sub_issue_id=<task-id>`.
+- An issue labelled with the goal's slug and its size (with a board, its Size field instead), then added as a sub-issue of the goal issue: `gh api repos/<owner>/<repo>/issues/<goal-number>/sub_issues -F sub_issue_id=<task-id>`.
 - **Follow-ups:** also labelled `follow-up` and linked as blocked by the origin task. Their description names the origin task and the review thread. The goal issue is the parent's alone, so an author that creates a follow-up doesn't add it there: the parent adds it as a sub-issue of the goal issue (not of its origin task) when it checks the author's work or at its next reconcile.
 
 ## Comments
@@ -79,7 +79,7 @@ The human replied "Lets go with A for now. Register a task to come back to this 
 
 ## Statuses
 
-Labels carry the stage, since an issue is only open or closed:
+With a Projects board, `github-projects.md` replaces this section. Without one, labels carry the stage, since an issue is only open or closed:
 
 | Loop stage | GitHub |
 |---|---|
@@ -93,8 +93,6 @@ Labels carry the stage, since an issue is only open or closed:
 Keep exactly one `loop:` label on an open task: remove the old one in the same `gh issue edit` call (`--remove-label loop:ready --add-label loop:in-progress`).
 
 A PR whose description says `Closes #<n>` closes that issue when it merges. Leave that phrase out of task PRs: the parent closes the task after it checks the merge, and an issue that closes itself early can look merged to a fresh agent. Link the task with `Part of #<n>` instead.
-
-A repo that tracks status on a GitHub Projects board can map the stages onto the board's Status field instead (`gh project item-edit`). Then name the field and its options in the settings.
 
 ## Loop state
 
@@ -110,7 +108,7 @@ Assignees must be users with access to the repo, and a GitHub App can't be assig
 gh issue list -R <owner>/<repo> --label <goal-slug> --state all --limit 200 --json number,title,state,stateReason,labels,assignees
 ```
 
-`stateReason` tells a merged task (`COMPLETED`) from a cancelled one (`NOT_PLANNED`). Open decisions are the open issues with `needs-human` and the goal's label. `harness/loop-status.sh` adds the PRs and main's CI.
+`stateReason` tells a merged task (`COMPLETED`) from a cancelled one (`NOT_PLANNED`). Open decisions are the open issues with `needs-human` and the goal's label. `harness/loop-status.sh` adds the PRs and main's CI. With a board, add its listing from `github-projects.md`.
 
 ## Sources
 

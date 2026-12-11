@@ -11,7 +11,7 @@ Also beside this file:
 
 - `GOAL.template.md`: what a run needs and where each answer comes from. Use it at intake (LOOP.md step 1).
 - `DECISIONS.md`: what a decision holds, and how to raise, read, record and unblock on one. Read it before you raise or read your first decision.
-- `trackers/`: one guide per tracker (`orca.md`, `github-issues.md`, `linear.md`, `jira.md`, `asana.md`). Read only the one for the tool the settings name, once they name it (LOOP.md, "Tracker conventions"), and give it to every author you start.
+- `trackers/`: one guide per tracker (`orca.md`, `github-issues.md`, `linear.md`, `jira.md`, `asana.md`), plus `github-projects.md`, a board layer read after `github-issues.md` when the settings name a GitHub Projects board. Read only the one for the tool the settings name, once they name it (LOOP.md, "Tracker conventions"), and give it to every author you start.
 - The cold reviewer's brief is `REVIEW.md` in the `cold-review` skill, which ships in the separate `cold-review` plugin. Install that plugin beside this one; the loop doesn't start without it (LOOP.md: Starting a run). Give the brief to every reviewer you start (LOOP.md step 7).
 
 The plugin's `harness/` folder, two levels up from this file, holds the scripts that enforce the rules a model can get wrong:
