@@ -19,6 +19,7 @@ agent-loop/
     agent-loop/trackers/             one guide per tracker, read only for the tool in use
       orca.md
       github-issues.md
+      github-projects.md             board layer on github-issues.md
       linear.md
       jira.md
       asana.md

@@ -44,6 +44,7 @@ When you write `GOAL.md`, follow each value with its source in square brackets: 
 
 - Tool, workspace and project. **given**, or **confirm** if the repo's guidance names one
 - Tracker guide: `trackers/<tool>.md` beside LOOP.md, if one matches the tool. **infer** from the tool. Read it before the fields below: it says what each one normally is in that tool. **default:** none, and LOOP.md's fallbacks
+- Board, for GitHub Issues: a GitHub Projects board's owner and number, read with `trackers/github-projects.md`. **default:** none. **confirm** when the goal will run many tasks at once, and offer to create one
 - Label for each goal's items. **default:** the goal's slug
 - Dependency relation type. **infer** from the tool, e.g. blocked by and blocks
 - Status mapping onto ready, blocked, in progress, in review, done, and cancelled by a decision. **infer** from the tool's statuses, then **confirm** on the first goal
