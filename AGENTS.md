@@ -16,7 +16,7 @@ This repo holds plugins for coding agents. Each plugin works in several agents, 
 4. If you changed a plugin's `harness/`, run its tests and `shellcheck -x` on the scripts. Keep scripts working on bash 3.2: no `mapfile`, no associative arrays, and guard empty arrays under `set -u`.
 5. In `concise`, `skills/concise/rules.md` and the body of `claude/output-styles/concise.md` are the same text. Change both together.
 
-CI runs the version check, `scripts/validate.sh`, shellcheck and the harness tests on every pull request.
+CI runs the version check, `scripts/validate.sh`, shellcheck, the harness, cold-review and engineering tests, and the action pin check on every pull request.
 
 ## Reviewing a harness change
 
