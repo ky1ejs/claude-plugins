@@ -35,6 +35,7 @@ Don't add one when:
 For every dependency you add:
 
 - Pin it to an exact version or revision, and check a hash where the tool allows it. A range lets CI and a dev machine resolve different code, and a hash stops a changed release from slipping in under the same version.
+- Have an update bot, such as Dependabot or Renovate, propose version bumps on a schedule, with CI on each. Pins with nothing to move them fall behind, and security fixes never arrive.
 - State in the pull request why it was added and what the alternative was. A dependency is hard to remove later, so the next person needs the reason to judge whether it still holds.
 - Check its license. Some licenses put terms on the whole app, which is costly to find out after release.
 

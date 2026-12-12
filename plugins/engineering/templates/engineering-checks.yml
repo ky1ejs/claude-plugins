@@ -12,6 +12,8 @@
 # Replace each <commit sha> with the full commit SHA of the action's release
 # you want (the tag it belongs to goes in the comment after it).
 # check-actions-pinned.sh fails until you do.
+# Have an update bot, such as Dependabot or Renovate, bump the pinned SHAs,
+# or they never move.
 #
 # The release rule ("every expected artifact exists and passes verification")
 # runs in the repo's own release job, after the build and before upload:
