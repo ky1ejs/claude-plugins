@@ -13,6 +13,8 @@
 #   - the latest review's loop-review line says "ok to merge" with 0 blocking,
 #     and covers the PR's current changes (review-verdict.sh)
 #   - no review thread is unresolved
+#   - the PR changes no gate workflow or other CI system's config, and every
+#     workflow it adds or changes passes lib.sh's workflow checks
 #   - if GOAL.md says "- merging-deploys: yes", it also says "- may-merge-deploys: yes"
 #
 # What it can't see: follow-up tasks in the tracker, the task's acceptance
@@ -108,6 +110,64 @@ else
   done <<CHECKS_EOF
 $checks
 CHECKS_EOF
+fi
+
+# CI files. The PR changes no gate workflow (loop-review.yml and every
+# gate-workflow in GOAL.md) and no other CI system's config, and every
+# workflow it adds or changes passes the same content checks as the hook.
+# A workflow runs from the PR's branch before review, so the hook is the first
+# guard and this is the second; the human's ruleset is the one that holds.
+# gh prints an error body on stdout, so a failed read must not pass as an
+# empty list: every page has to be a list of files.
+head_file() { api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$1?ref=$head" 2>/dev/null; }
+if pages_raw=$(api --paginate "repos/$repo/pulls/$number/files?per_page=100" 2>/dev/null) \
+  && files=$(printf '%s' "$pages_raw" | jq -se 'if length > 0 and all(.[]; type == "array") then add else error("not a file list") end' 2>/dev/null); then
+  while IFS="$(printf '\t')" read -r st f prev; do
+    [ -n "$f" ] || continue
+    for p in "$f" "$prev"; do
+      [ -n "$p" ] || continue
+      if printf '%s' "$p" | grep -Eq -- "$AL_OTHER_CI_RE"; then
+        fail "The PR changes $p, another CI system's config. Only the human changes it."
+      elif al_is_gate_path "$p"; then
+        fail "The PR changes $p, a gate workflow. Only the human changes it."
+      fi
+    done
+    if ! al_is_workflow_path "$f" || al_is_gate_path "$f"; then continue; fi
+    [ "$st" != removed ] || continue
+    patch=$(printf '%s' "$files" | jq -r --arg f "$f" 'first(.[] | select(.filename == $f)) | if .patch == null and (.changes // 1) > 0 then "\u0001" else (.patch // "") end')
+    if [ "$patch" = "$(printf '\001')" ]; then
+      fail "The PR changes $f, a workflow the API won't show a diff for. Ask the human to check it."
+      continue
+    fi
+    added=$(printf '%s\n' "$patch" | sed -n 's/^+//p')
+    # A file renamed or copied from outside the workflows folder is new as a
+    # workflow, so it is judged whole, as the hook's push check does.
+    case "$st" in renamed|copied)
+      if ! al_is_workflow_path "$prev"; then
+        st=added
+        added=$(head_file "$f") || { fail "Couldn't read $f at the PR's head."; continue; }
+      fi ;;
+    esac
+    case "$st" in
+      added|copied) risks=$(printf '%s\n' "$added" | al_workflow_file_risks) ;;
+      *) risks=$( { printf '%s\n' "$added" | al_workflow_risks
+                   if printf '%s\n' "$patch" | grep -Eq '^-permissions:'; then
+                     whole=$(head_file "$f") || whole=""
+                     printf '%s\n' "$whole" | grep -Eq '^permissions:' || echo "removes its top-level permissions:"
+                   fi; } ) ;;
+    esac
+    # A changed file, or one renamed within the folder, is judged by its new
+    # lines: the rest is already on the base branch.
+    while IFS= read -r r; do
+      [ -n "$r" ] && fail "The PR's workflow $f $r. Ask the human."
+    done <<RISK_EOF
+$risks
+RISK_EOF
+  done <<FILES_EOF
+$(printf '%s' "$files" | jq -r '.[] | [.status, .filename, (.previous_filename // "")] | @tsv')
+FILES_EOF
+else
+  fail "Couldn't read the PR's changed files."
 fi
 
 # Main itself is green, or this PR is the fix for it: labelled main-fix, with
