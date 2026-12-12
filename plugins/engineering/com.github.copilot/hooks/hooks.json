@@ -4,7 +4,7 @@
     "sessionStart": [
       {
         "type": "command",
-        "bash": "bash \"${PLUGIN_ROOT}/hooks/session-context.sh\" --format copilot",
+        "bash": "[ -n \"${PLUGIN_ROOT:-}\" ] || { echo \"{}\"; exit 0; }; bash \"${PLUGIN_ROOT}/hooks/session-context.sh\" --format copilot",
         "timeoutSec": 10
       }
     ]

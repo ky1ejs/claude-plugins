@@ -20,8 +20,5 @@
   ],
   "skills": "./skills/",
   "rules": "./cursor/rules/",
-  "hooks": {
-    "version": 1,
-    "hooks": {}
-  }
+  "hooks": "./cursor/hooks.json"
 }

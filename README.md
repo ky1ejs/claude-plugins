@@ -37,7 +37,8 @@ plugins/
     skills/<skill>/SKILL.md            the shared core
     harness/                           optional: enforcement scripts the hooks call
     hooks/hooks.json                   optional: hook wiring for Claude Code and Codex
-    .cursor-plugin/plugin.json         optional: only needed to ship Cursor hooks
+    .cursor-plugin/plugin.json         optional: only needed to ship Cursor hooks or rules
+    com.github.copilot/hooks/hooks.json  optional: hooks for VS Code / Copilot in the Agent Plugins layout
     cursor/                            optional: Cursor-only parts
     claude/                            optional: Claude Code-only parts, such as commands and output styles
     templates/                         optional: files to copy into a target repo
@@ -46,7 +47,7 @@ plugins/
 A plugin with only skills needs just a README, the two manifests and `skills/`.
 
 - **skills/** follows the [Agent Skills](https://agentskills.io/specification.md) format (`SKILL.md` with `name` and `description`), which Claude Code, Codex, Cursor and Copilot all read. Almost all the text lives here. Some skills also set `allowed-tools`, which the Agent Skills spec marks experimental: tools that don't know it ignore it.
-- **The manifests** are a few lines each and point at the same `skills/` and `mcp.json`. The root `plugin.json` is the Agent Plugins manifest (`$schema` plus `name`). Claude Code isn't an Agent Plugins client, so it needs `.claude-plugin/plugin.json`, with `"mcpServers": "./mcp.json"` because its default file is `.mcp.json`. Codex reads the root `plugin.json` directly, so there's no `.codex-plugin/` folder. Cursor reads the root manifest for skills and MCP, but only `.cursor-plugin/plugin.json` can bundle hooks.
+- **The manifests** are a few lines each and point at the same `skills/` and `mcp.json`. The root `plugin.json` is the Agent Plugins manifest (`$schema` plus `name`). Claude Code isn't an Agent Plugins client, so it needs `.claude-plugin/plugin.json`, with `"mcpServers": "./mcp.json"` because its default file is `.mcp.json`. Codex reads the root `plugin.json` directly, so there's no `.codex-plugin/` folder. Cursor reads the root manifest for skills and MCP, but only `.cursor-plugin/plugin.json` can bundle hooks or rules.
 - **harness/** scripts read the hook's JSON on stdin, decide with no model involved, and exit 2 with a reason to block. The hook files only wire events to them.
 - **Tool folders** (`claude/`, `cursor/`) hold parts only one tool understands. Other tools ignore them.
 
@@ -74,7 +75,7 @@ codex plugin marketplace add ky1ejs/claude-plugins
 
 **Cursor.** Import the repo as a team marketplace from the dashboard, or clone a plugin folder into `~/.cursor/plugins/local/`.
 
-**VS Code / Copilot and other Agent Plugins clients** read the root `plugin.json` and get the skills and MCP servers, but no hooks.
+**VS Code / Copilot and other Agent Plugins clients** read the root `plugin.json` and get the skills and MCP servers. VS Code's docs say it also runs hooks a plugin ships in `com.github.copilot/hooks/hooks.json` (agent hooks are in preview there); only `engineering` ships one, and it is untested.
 
 ## Adding a plugin
 
@@ -103,7 +104,7 @@ Each plugin that has such rules lists them in its own README under "Rules the ha
 
 - **Where enforcement can live.** Agent hooks (a script before or after a step that can block it), the repo host (branch rules, required checks, protected environments) and agent definitions (a subagent pinned to a model, a tool list or read-only mode).
 - **Agent hooks.** Claude Code, Codex and Cursor all have pre-tool hooks that can deny a step, and stop hooks that can make the agent carry on. Claude Code's fire for subagents' tool calls too; that isn't confirmed for Codex or Cursor.
-- **No hooks in Agent Plugins v1.** The standard defines only skills and MCP servers, so a client that reads only the root manifest gets the instructions and none of the enforcement.
+- **No hooks in Agent Plugins v1.** The standard defines only skills and MCP servers. Hooks live in client-specific folders, such as VS Code's `com.github.copilot/`, so a client that reads only the standard parts gets the instructions and none of the enforcement.
 - **The repo host is the strongest layer** for anything about merging or deploying: required checks, resolved conversations, no force-pushes to main, and required reviewers on deploy environments. These hold whichever agent is running, with or without hooks installed.
 - **Fail closed.** Cursor lets a step through when a hook crashes, unless the hook sets `failClosed: true`. Codex calls its hooks "a guardrail, not a complete enforcement boundary", so back them with its rules files and sandbox where a rule matters.
 

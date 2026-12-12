@@ -270,7 +270,7 @@ ctx_json() { # ctx_json <jq filter> <script args...>
 ctx_text() { bash "$CTX" --format text; }
 named_skill_exists() {
   local p
-  p=$(ctx_text | sed -nE 's/.* index at ([^ ]+SKILL\.md) .*/\1/p')
+  p=$(ctx_text | sed -nE 's/.* index at (.*SKILL\.md) and the area .*/\1/p')
   [ -f "$p" ]
 }
 pointer_is_short() { [ "$(ctx_text | wc -c)" -lt 1000 ]; }
@@ -288,7 +288,7 @@ hook_configs_run_script() {
 cursor_rule_matches_hook() {
   local want got
   # shellcheck disable=SC2016 # the backticks are literal Markdown
-  want=$(ctx_text | sed -E 's/ index at [^ ]+SKILL\.md / index (its `SKILL.md`) /')
+  want=$(ctx_text | sed -E 's/ index at .*SKILL\.md and the area / index (its `SKILL.md`) and the area /')
   got=$(awk 'f >= 2; /^---$/ { f++ }' "$PLUGIN/cursor/rules/engineering.mdc" | sed '/./,$!d')
   [ "$want" = "$got" ] || { printf 'want: %s\ngot:  %s\n' "$want" "$got"; return 1; }
 }
@@ -322,8 +322,33 @@ check "session and subagent hooks for the hooks/hooks.json readers" \
   jq -e '.hooks | has("SessionStart") and has("SubagentStart")' "$PLUGIN/hooks/hooks.json"
 check "sessionStart hook for the com.github.copilot reader" \
   jq -e '.version == 1 and (.hooks | has("sessionStart"))' "$PLUGIN/com.github.copilot/hooks/hooks.json"
-check "Cursor manifest ships the rule and turns off hook discovery" \
-  jq -e '.rules == "./cursor/rules/" and .hooks.hooks == {}' "$PLUGIN/.cursor-plugin/plugin.json"
+check "Cursor manifest ships the rule and points at an empty hooks file" \
+  jq -e '.rules == "./cursor/rules/" and .hooks == "./cursor/hooks.json"' "$PLUGIN/.cursor-plugin/plugin.json"
+check "Cursor's hooks file runs nothing" jq -e '.version == 1 and .hooks == {}' "$PLUGIN/cursor/hooks.json"
+claude_hook_cmd() { # claude_hook_cmd <event>: the configured command, run through sh as an agent runs it
+  sh -c "$(jq -r --arg e "$1" '.hooks[$e][0].hooks[0].command' "$PLUGIN/hooks/hooks.json")"
+}
+copilot_hook_cmd() {
+  bash -c "$(jq -r '.hooks.sessionStart[0].bash' "$PLUGIN/com.github.copilot/hooks/hooks.json")"
+}
+claude_hook_prints() { # claude_hook_prints <event>
+  CLAUDE_PLUGIN_ROOT="$PLUGIN" claude_hook_cmd "$1" | jq -e --arg e "$1" '.hookSpecificOutput.hookEventName == $e' >/dev/null
+}
+claude_hook_quiet_without_root() {
+  [ -z "$(CLAUDE_PLUGIN_ROOT='' claude_hook_cmd "$1")" ]
+}
+copilot_hook_prints() {
+  PLUGIN_ROOT="$PLUGIN" copilot_hook_cmd | jq -e '.additionalContext | length > 0' >/dev/null
+}
+copilot_hook_empty_without_root() {
+  [ "$(PLUGIN_ROOT='' copilot_hook_cmd)" = "{}" ]
+}
+for ev in SessionStart SubagentStart; do
+  check "configured $ev command prints its context" claude_hook_prints "$ev"
+  check "configured $ev command does nothing without a plugin root" claude_hook_quiet_without_root "$ev"
+done
+check "configured copilot command prints its context" copilot_hook_prints
+check "configured copilot command answers {} without a plugin root" copilot_hook_empty_without_root
 check "Cursor rule always applies" grep -qx 'alwaysApply: true' "$PLUGIN/cursor/rules/engineering.mdc"
 check "Cursor rule says what the hook says" cursor_rule_matches_hook
 check "skill description triggers on writing or changing code" \

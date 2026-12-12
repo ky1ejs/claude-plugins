@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-context.sh\" --event SessionStart",
+            "command": "[ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] || exit 0; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-context.sh\" --event SessionStart",
             "timeout": 10
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-context.sh\" --event SubagentStart",
+            "command": "[ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] || exit 0; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-context.sh\" --event SubagentStart",
             "timeout": 10
           }
         ]
