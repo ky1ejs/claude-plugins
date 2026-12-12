@@ -217,6 +217,18 @@ if [ "$WORKFLOW_WRITE" = 1 ]; then
 $(printf '%s\n' "$PATCH" | awk '/^\*\*\* (Add|Update) File: / { print $2 "\t" substr($0, index($0, ": ") + 2) }
   /^\*\*\* Move to: / { print "Update\t" substr($0, index($0, ": ") + 2) }')
 PATCH_EOF
+    # A file moved into the workflows folder from outside it becomes a new
+    # workflow, but the patch shows only the lines it changes. Refuse the move,
+    # so the workflow is written whole and all of it is checked.
+    while IFS="$(printf '\t')" read -r from to; do
+      [ -n "$to" ] || continue
+      if al_is_workflow_path "$to" && ! al_is_workflow_path "$from"; then
+        al_add_reason "A patch that moves $from into the workflows folder. Write the workflow whole, with Write or an Add File patch, so all of it is checked."
+      fi
+    done <<MOVE_EOF
+$(printf '%s\n' "$PATCH" | awk '/^\*\*\* (Add|Update|Delete) File: / { from = substr($0, index($0, ": ") + 2) }
+  /^\*\*\* Move to: / { print from "\t" substr($0, index($0, ": ") + 2) }')
+MOVE_EOF
   else
     whole=$(al_json '.tool_input | objects | .content | strings')
     if [ -n "$whole" ]; then
