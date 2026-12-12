@@ -199,7 +199,22 @@ RISK_EOF
 }
 if [ "$WORKFLOW_WRITE" = 1 ]; then
   if [ -n "$PATCH" ]; then
-    add_workflow_reasons "$(printf '%s\n' "$PATCH" | sed -n 's/^+//p' | al_workflow_risks)"
+    # Each file in the patch on its own: a file it adds is a whole workflow.
+    while IFS="$(printf '\t')" read -r kind f; do
+      [ -n "$f" ] || continue
+      if ! al_is_workflow_path "$f" || al_is_gate_path "$f"; then continue; fi
+      body=$(printf '%s\n' "$PATCH" | awk -v f="$f" '
+        /^\*\*\* (Add|Update|Delete) File: / { on = (substr($0, index($0, ": ") + 2) == f); next }
+        /^\*\*\* End Patch/ { on = 0 }
+        on && /^\+/ { print substr($0, 2) }')
+      if [ "$kind" = Add ]; then
+        add_workflow_reasons "$(printf '%s\n' "$body" | al_workflow_file_risks)"
+      else
+        add_workflow_reasons "$(printf '%s\n' "$body" | al_workflow_risks)"
+      fi
+    done <<PATCH_EOF
+$(printf '%s\n' "$PATCH" | awk '/^\*\*\* (Add|Update) File: / { print $2 "\t" substr($0, index($0, ": ") + 2) }')
+PATCH_EOF
   else
     whole=$(al_json '.tool_input | objects | .content | strings')
     if [ -n "$whole" ]; then
@@ -338,19 +353,22 @@ check_push() {
 # al_workflow_risks. A workflow runs from the pushed branch, so this is the
 # last look before it does.
 check_pushed_ci() {
-  local ref=$1 moved=$2 sha base st a b f risks
-  if ! sha=$(git -C "$CWD" rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null); then
+  local ref=$1 moved=$2 sha base st a b f risks top
+  # Paths in a diff's pathspec are relative to the folder git runs in, so run
+  # it at the top of the work tree.
+  top=$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null) || top=$CWD
+  if ! sha=$(git -C "$top" rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null); then
     # git can't push what it can't find, unless the push runs in another folder.
     [ "$moved" = 1 ] && al_add_reason "A push from another folder whose CI changes the hard stops can't read. Push from the worktree itself."
     return
   fi
-  if ! git -C "$CWD" rev-parse --verify --quiet "refs/remotes/origin/$MAIN_BRANCH" >/dev/null 2>&1; then
+  if ! git -C "$top" rev-parse --verify --quiet "refs/remotes/origin/$MAIN_BRANCH" >/dev/null 2>&1; then
     al_add_reason "origin/$MAIN_BRANCH isn't fetched, so the CI changes on $ref can't be checked. Fetch it first."
     return
   fi
   # A branch with no history in common with main, such as the media branch,
   # is compared with an empty tree.
-  base=$(git -C "$CWD" merge-base "refs/remotes/origin/$MAIN_BRANCH" "$sha" 2>/dev/null) \
+  base=$(git -C "$top" merge-base "refs/remotes/origin/$MAIN_BRANCH" "$sha" 2>/dev/null) \
     || base=4b825dc642cb6eb9a060e54bf8d69288fbee4904
   while IFS="$(printf '\t')" read -r st a b; do
     [ -n "$st" ] || continue
@@ -365,9 +383,10 @@ check_pushed_ci() {
     f=${b:-$a}
     if ! al_is_workflow_path "$f" || al_is_gate_path "$f"; then continue; fi
     case "$st" in
-      A*|C*|R*) risks=$(git -C "$CWD" show "$sha:$f" 2>/dev/null | al_workflow_file_risks) ;;
-      M*|T*) risks=$( { git -C "$CWD" diff -U0 "$base" "$sha" -- "$f" | sed -n 's/^+\([^+]\)/\1/p; s/^+$//p' | al_workflow_risks
-                       git -C "$CWD" diff -U0 "$base" "$sha" -- "$f" | grep -Eq '^-permissions:' \
+      A*|C*|R*) risks=$(git -C "$top" show "$sha:$f" 2>/dev/null | al_workflow_file_risks) ;;
+      M*|T*) risks=$( { git -C "$top" diff -U0 "$base" "$sha" -- "$f" | sed -n 's/^+\([^+]\)/\1/p; s/^+$//p' | al_workflow_risks
+                       git -C "$top" diff -U0 "$base" "$sha" -- "$f" | grep -Eq '^-permissions:' \
+                         && ! git -C "$top" show "$sha:$f" 2>/dev/null | grep -Eq '^permissions:' \
                          && echo "removes its top-level permissions:"; } ) ;;
       *) risks="" ;;
     esac
@@ -377,7 +396,7 @@ check_pushed_ci() {
 $risks
 RISK_EOF
   done <<DIFF_EOF
-$(git -C "$CWD" diff --name-status -M "$base" "$sha" -- .github .gitlab-ci.yml .circleci .buildkite '*/.gitlab-ci.yml' 2>/dev/null)
+$(git -C "$top" diff --name-status -M "$base" "$sha" -- .github .gitlab-ci.yml .circleci .buildkite '*/.gitlab-ci.yml' 2>/dev/null)
 DIFF_EOF
 }
 
@@ -507,6 +526,8 @@ check_gh_api() {
     return
   fi
   case "$ep" in
+    */contents/*.github/*|*/contents/.gitlab-ci.yml*|*/contents/*/.gitlab-ci.yml*|*/contents/.circleci/*|*/contents/.buildkite/*)
+      al_add_reason "A CI file written through the API skips the hard stops' checks ($API_METHOD $ep). Commit it and push the branch."; return ;;
     */contents/*)
       if ! printf '%s\n' "$(words "$seg")" | grep -Eq '(^| )branch=[^ ]'; then
         al_add_reason "A file write through the API without -f branch=<branch> goes to the default branch. Name the branch."
@@ -550,6 +571,26 @@ WRITE_WORDS_RE='rm|rmdir|mv|cp|tee|truncate|ln|chmod|chown|install|dd|unlink|rsy
 # git subcommands the cold reviewer may not run in the loop's repo.
 REVIEWER_GIT_RE='commit|merge|rebase|reset|revert|cherry-pick|tag|am|apply|stash|push|switch|checkout|restore|rm|mv|clean|update-ref|symbolic-ref'
 
+# redirects_are_safe: every > in the command writes to a plain path that is
+# no protected file, gate file or workflow, or duplicates a descriptor
+# (2>&1). Anything it can't read, such as >(...) or a variable, isn't safe.
+redirects_are_safe() {
+  local r t
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    t=$(printf '%s' "$r" | sed -E 's/^>+[|&]?[[:space:]]*//')
+    case "$r" in '>&'[0-9]*|'>&-') continue ;; esac
+    case "$t" in ''|'('*|*'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) return 1 ;; esac
+    t=$(abs_path "$t")
+    if is_protected_path "$t" || holds_run_state "$t" || al_is_gate_path "$t" || al_is_workflow_path "$t"; then
+      return 1
+    fi
+  done <<REDIR_EOF
+$(segments "$TEXT" | grep -oE '>+[|&]?[[:space:]]*[^[:space:];|&<>)]*')
+REDIR_EOF
+  return 0
+}
+
 check_segment() {
   local seg=$1 ws w a sub="" skip=0 after=0 protected=0 holds=0
   check_time
@@ -573,7 +614,7 @@ CRED_EOF
       # The folders themselves: copying a workflow into one is fine, removing
       # or moving one takes the gate files with it.
       */.github|*/.github/workflows)
-        if has_word 'rm|rmdir|mv|unlink|find|rsync' "$ws"; then protected=1; else WORKFLOW_MENTION=1; fi ;;
+        if has_word 'rm|rmdir|mv|unlink|rsync|checkout|restore|-delete|-exec|-execdir|-ok' "$ws"; then protected=1; else WORKFLOW_MENTION=1; fi ;;
       *) if al_is_gate_path "$a"; then protected=1
          elif al_is_workflow_path "$w"; then WORKFLOW_MENTION=1
          fi ;;
@@ -631,7 +672,7 @@ SEG_EOF
   if [ "$PROTECTED_MENTION" = 1 ] || [ "$WORKFLOW_MENTION" = 1 ]; then
     ALL_WORDS=$(words "$(segments "$TEXT" | tr '\n' ' ')")
     WRITES=0
-    if has_word "$WRITE_WORDS_RE" "$ALL_WORDS" || segments "$TEXT" | grep -q '>'; then WRITES=1; fi
+    if has_word "$WRITE_WORDS_RE" "$ALL_WORDS" || ! redirects_are_safe; then WRITES=1; fi
     if [ "$PROTECTED_MENTION" = 1 ] && [ "$WRITES" = 1 ]; then
       al_add_reason "A write to a protected file (a gate workflow, another CI system's config, agent hooks, or the run's GOAL.md and marker)."
     fi

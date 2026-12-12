@@ -128,6 +128,8 @@ wf_reset; wf_commit .github/workflows/s.yml "$SAFE_PUSH_WF
       - run: gh api repos/o/r/statuses/x -f context=loop-review"
 hook 2 "push a branch whose workflow posts the loop-review status" "$(bash_in 'git push -u origin loop/goal/task-1')"
 hook 2 "the same push with no refspec" "$(bash_in 'git push')"
+mkdir -p "$REPO/sub/dir"
+hook 2 "the same push from a subfolder" "$(bash_in 'git push -u origin loop/goal/task-1' "$REPO/sub/dir")"
 wf_reset; wf_commit .github/workflows/loop-review.yml "$SAFE_PUSH_WF"
 hook 2 "push a branch that changes loop-review.yml" "$(bash_in 'git push -u origin loop/goal/task-1')"
 wf_reset; wf_commit .gitlab-ci.yml 'test: {script: make}'
@@ -138,6 +140,14 @@ git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qam "ci: write
 hook 2 "push a branch that gives a workflow write access" "$(bash_in 'git push -u origin loop/goal/task-1')"
 wf_reset; git -C "$REPO" rm -q .github/workflows/test.yml; git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm "ci: drop"
 hook 0 "push a branch that deletes a workflow" "$(bash_in 'git push -u origin loop/goal/task-1')"
+wf_reset; printf '%s\n' "$SAFE_PUSH_WF" | sed 's/  contents: read//; s/^permissions:/permissions: read-all/' > "$REPO/.github/workflows/test.yml"
+git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qam "ci: read-all"; git -C "$REPO" push -q origin HEAD:main 2>/dev/null; git -C "$REPO" fetch -q origin
+printf '%s\n' "$SAFE_PUSH_WF" > "$REPO/.github/workflows/test.yml"; git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qam "ci: block"
+hook 0 "push a branch that turns read-all into a permissions block" "$(bash_in 'git push -u origin loop/goal/task-1')"
+wf_reset; mkdir -p "$REPO/docs"; printf 'on: [pull_request_target]\npermissions: write-all\n' > "$REPO/docs/x.yml"
+git -C "$REPO" add docs/x.yml; git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm "docs"; git -C "$REPO" push -q origin HEAD:main 2>/dev/null; git -C "$REPO" fetch -q origin
+git -C "$REPO" mv docs/x.yml .github/workflows/x.yml; git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm "move"
+hook 2 "push a branch that moves a risky file into the workflows folder, from a subfolder" "$(bash_in 'git push -u origin loop/goal/task-1' "$REPO/sub/dir")"
 wf_reset
 
 # --- credentials and protected paths ----------------------------------------------------------
@@ -208,6 +218,16 @@ hook 0 "copy a template into the workflows folder" "$(bash_in 'cp templates/ci/l
 hook 0 "make the workflows folder" "$(bash_in 'mkdir -p .github/workflows')"
 hook 0 "stage the workflows folder" "$(bash_in 'git add .github/workflows/ && git commit -m ci')"
 hook 2 "git mv the workflows folder" "$(bash_in 'git mv .github/workflows .github/old')"
+hook 2 "check out the .github folder from another ref" "$(bash_in 'git checkout origin/x -- .github')"
+hook 0 "list the workflows with find" "$(bash_in "find .github/workflows -name '*.yml'")"
+hook 2 "delete the workflows with find" "$(bash_in "find .github/workflows -name '*.yml' -delete")"
+hook 0 "lint every workflow into a file" "$(bash_in 'actionlint .github/workflows/*.yml > /tmp/lint.txt 2>&1')"
+hook 0 "grep the workflows into a file" "$(bash_in 'grep -rn secrets .github/workflows > /tmp/out.txt')"
+hook 2 "a doubled slash doesn't hide loop-review.yml" "$(bash_in 'echo x > .github//workflows/loop-review.yml')"
+hook 2 "a ./ doesn't hide loop-review.yml" "$(file_in Write "$REPO/.github/./workflows/loop-review.yml")"
+hook 2 "a brace pattern over the gate files" "$(bash_in 'sed -i s/a/b/ .github/workflows/{loop-review,ci}.yml')"
+hook 2 "write a workflow through the contents API" "$(bash_in 'gh api -X PUT repos/o/r/contents/.github/workflows/x.yml -F content=@x.b64 -f message=m -f branch=loop/goal/task-1' "$REPO" author)"
+hook 0 "read a workflow through the contents API" "$(bash_in 'gh api repos/o/r/contents/.github/workflows/x.yml' "$REPO" author)"
 hook 2 "a glob over the workflows folder" "$(bash_in 'rm .github/workflows/*.yml')"
 hook 2 "write loop-review.yaml" "$(file_in Write "$REPO/.github/workflows/loop-review.yaml")"
 hook 0 "read loop-review.yml" "$(bash_in 'cat .github/workflows/loop-review.yml')"
@@ -311,6 +331,8 @@ hook 2 "reviewer edits a PR" "$(bash_in 'gh pr edit 3 --title x' "$REPO" cold-re
 
 hook 0 "codex apply_patch to a workflow" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Update File: .github/workflows/ci.yml\n@@\n-a\n+b\n*** End Patch"}}')"
 hook 2 "codex apply_patch adds a write permission to a workflow" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Update File: .github/workflows/ci.yml\n@@\n-  contents: read\n+  contents: write\n*** End Patch"}}')"
+hook 2 "codex apply_patch adds a workflow with no permissions" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Add File: .github/workflows/n.yml\n+on: [pull_request]\n+jobs: {}\n*** End Patch"}}')"
+hook 0 "codex apply_patch adds a workflow with permissions" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Add File: .github/workflows/n.yml\n+on: [pull_request]\n+permissions: read-all\n+jobs: {}\n*** End Patch"}}')"
 hook 2 "codex apply_patch to loop-review.yml" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Update File: .github/workflows/loop-review.yml\n@@\n-a\n+b\n*** End Patch"}}')"
 hook 2 "codex apply_patch deletes loop-review.yml" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Delete File: .github/workflows/loop-review.yml\n*** End Patch"}}')"
 hook 2 "codex apply_patch moves a workflow onto a gate file" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Update File: .github/workflows/x.yml\n*** Move to: .github/workflows/auto-approve.yml\n@@\n-a\n+b\n*** End Patch"}}')"
@@ -351,6 +373,7 @@ case "$*" in
     case "$*" in *--paginate*) [ ! -f "$FAKE_GH/main-status-2" ] || cat "$FAKE_GH/main-status-2" ;; esac ;;
   *graphql*) cat "$FAKE_GH/threads" ;;
   *"/files"*) cat "$FAKE_GH/files.json" ;;
+  *"/contents/"*) cat "$FAKE_GH/content" ;;
   *) echo "fake gh: unhandled: $*" >&2; exit 1 ;;
 esac
 GH
@@ -368,7 +391,7 @@ J
  {"id":102,"submitted_at":"2026-12-01T12:00:00Z","commit_id":"abc","user":{"login":"bot"},"body":"Summary\n<!-- loop-review: {\"verdict\": \"ok to merge\", \"blocking\": 0, \"nonblocking\": 1} -->"},
  {"id":103,"submitted_at":"2026-12-01T13:00:00Z","commit_id":"abc","user":{"login":"author"},"body":"LGTM"}]
 J
-  rm -f "$FAKE"/changes-*
+  rm -f "$FAKE"/changes-* "$FAKE/content"
   echo 0 > "$FAKE/behind"
   echo '{"check_runs":[{"name":"build","status":"completed","conclusion":"success"}]}' > "$FAKE/main-runs.json"
   : > "$FAKE/main-status"
@@ -417,6 +440,10 @@ good_state; files '[{"filename":".github/workflows/x.yml","previous_filename":".
 good_state; files '[{"filename":".github/workflows/old.yml","status":"removed","changes":9}]'; gate 0 "a PR that deletes a workflow"
 good_state; files '[{"filename":".circleci/config.yml","status":"added","changes":1,"patch":"+x"}]'; gate 1 "a PR that changes another CI system"
 good_state; files '[{"filename":".github/workflows/big.yml","status":"modified","changes":4000}]'; gate 1 "a PR whose workflow diff the API won't show"
+good_state; files '{"message":"Not Found","status":"404"}'; gate 1 "the PR's files won't read"
+good_state; printf 'on: [pull_request_target]\npermissions: write-all\n' > "$FAKE/content"; files '[{"filename":".github/workflows/x.yml","previous_filename":"docs/x.yml","status":"renamed","changes":0}]'; gate 1 "a PR that moves a risky file into the workflows folder"
+good_state; printf 'on: [pull_request]\npermissions: read-all\n' > "$FAKE/content"; files '[{"filename":".github/workflows/x.yml","previous_filename":".github/workflows/w.yml","status":"renamed","changes":0}]'; gate 0 "a PR that renames a workflow within the folder"
+good_state; printf 'on: [pull_request]\npermissions:\n  contents: read\n' > "$FAKE/content"; files '[{"filename":".github/workflows/ci.yml","status":"modified","changes":3,"patch":"@@ -1 +1,2 @@\n-permissions: read-all\n+permissions:\n+  contents: read"}]'; gate 0 "a PR that turns read-all into a permissions block"
 good_state; echo 2 > "$FAKE/threads"; gate 1 "unresolved threads"
 good_state; printf '0\n0\n1\n' > "$FAKE/threads"; gate 1 "an unresolved thread on a later page"
 good_state; printf '0\nnull\n' > "$FAKE/threads"; gate 1 "a page of threads that won't read"

@@ -117,7 +117,11 @@ fi
 # workflow it adds or changes passes the same content checks as the hook.
 # A workflow runs from the PR's branch before review, so the hook is the first
 # guard and this is the second; the human's ruleset is the one that holds.
-if files=$(api --paginate "repos/$repo/pulls/$number/files?per_page=100" 2>/dev/null | jq -s 'add // []' 2>/dev/null); then
+# gh prints an error body on stdout, so a failed read must not pass as an
+# empty list: every page has to be a list of files.
+head_file() { api -H "Accept: application/vnd.github.raw" "repos/$repo/contents/$1?ref=$head" 2>/dev/null; }
+if pages_raw=$(api --paginate "repos/$repo/pulls/$number/files?per_page=100" 2>/dev/null) \
+  && files=$(printf '%s' "$pages_raw" | jq -se 'if length > 0 and all(.[]; type == "array") then add else error("not a file list") end' 2>/dev/null); then
   while IFS="$(printf '\t')" read -r st f prev; do
     [ -n "$f" ] || continue
     for p in "$f" "$prev"; do
@@ -136,13 +140,21 @@ if files=$(api --paginate "repos/$repo/pulls/$number/files?per_page=100" 2>/dev/
       continue
     fi
     added=$(printf '%s\n' "$patch" | sed -n 's/^+//p')
+    # A file renamed from outside the workflows folder is new as a workflow,
+    # so it is judged whole, as the hook's push check does.
+    if [ "$st" = renamed ] && ! al_is_workflow_path "$prev"; then st=added; added=$(head_file "$f") || {
+      fail "Couldn't read $f at the PR's head."; continue; }
+    fi
     case "$st" in
       added|copied) risks=$(printf '%s\n' "$added" | al_workflow_file_risks) ;;
       *) risks=$( { printf '%s\n' "$added" | al_workflow_risks
-                   printf '%s\n' "$patch" | grep -Eq '^-permissions:' && echo "removes its top-level permissions:"; } ) ;;
+                   if printf '%s\n' "$patch" | grep -Eq '^-permissions:'; then
+                     whole=$(head_file "$f") || whole=""
+                     printf '%s\n' "$whole" | grep -Eq '^permissions:' || echo "removes its top-level permissions:"
+                   fi; } ) ;;
     esac
-    # A changed or renamed file is judged by its new lines: the rest is
-    # already on the base branch.
+    # A changed file, or one renamed within the folder, is judged by its new
+    # lines: the rest is already on the base branch.
     while IFS= read -r r; do
       [ -n "$r" ] && fail "The PR's workflow $f $r. Ask the human."
     done <<RISK_EOF

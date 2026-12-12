@@ -160,19 +160,25 @@ al_gate_workflows() {
 
 # al_is_workflow_path <path>: the path is a GitHub Actions workflow file.
 al_is_workflow_path() {
-  case "$1" in .github/workflows/?*|*/.github/workflows/?*) return 0 ;; esac
+  case "$(al_norm_path "$1")" in .github/workflows/?*|*/.github/workflows/?*) return 0 ;; esac
   return 1
+}
+
+# al_norm_path <path>: folds // and /./, so a//b and a/./b read as a/b.
+al_norm_path() {
+  printf '%s' "$1" | sed -e 's#//*#/#g' -e ':a' -e 's#/\./#/#g' -e 'ta' -e 's#^\./##'
 }
 
 # al_is_gate_path <path>: the path is a gate workflow, a pattern that may match
 # one, or a folder that holds them.
 al_is_gate_path() {
-  local p=$1 name g
+  local p name g
+  p=$(al_norm_path "$1")
   while :; do case "$p" in */) p=${p%/} ;; *) break ;; esac; done
   case "$p" in .github|*/.github|.github/workflows|*/.github/workflows) return 0 ;; esac
   al_is_workflow_path "$p" || return 1
   name=${p##*/}
-  case "$name" in *'*'*|*'?'*|*'['*) return 0 ;; esac
+  case "$name" in *'*'*|*'?'*|*'['*|*'{'*) return 0 ;; esac
   while IFS= read -r g; do
     [ -n "$g" ] && [ "$name" = "$g" ] && return 0
   done <<GATES_EOF
