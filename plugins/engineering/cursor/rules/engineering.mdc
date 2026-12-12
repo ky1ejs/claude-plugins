@@ -1,0 +1,6 @@
+---
+description: Points every session at the engineering rules in the engineering plugin's skill
+alwaysApply: true
+---
+
+Engineering rules are installed. Before you start a project, write or change code, add or upgrade a dependency, change CI, the build or a release, add or change a token or secret, add a platform service, or review a pull request, read the `engineering` skill's index (its `SKILL.md`) and the area files beside it that your task touches. Where the repo's own agent guidance or decision records differ, the repo wins.

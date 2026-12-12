@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests for the engineering plugin's optional CI checks, with stub Apple tools.
-# Usage: plugins/engineering/tests/run.sh. Needs git.
+# Tests for the engineering plugin's optional CI checks, with stub Apple tools,
+# and for the session-start pointer its hooks and Cursor rule give every session.
+# Usage: plugins/engineering/tests/run.sh. Needs git and jq.
 
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -246,6 +247,112 @@ expect "CRLF and trailing spaces still read; tag caught from a subfolder" 1 "$K"
 if ! grep -q "actions/cache@v4" "$WORK/out" || grep -q "checkout" "$WORK/out"; then
   FAILS=$((FAILS + 1)); echo "FAIL: CRLF pin misread"; cat "$WORK/out"
 fi
+
+# Session-start pointer: hooks/session-context.sh and the files that run it.
+PLUGIN="$HERE/.."
+CTX="$PLUGIN/hooks/session-context.sh"
+check() { # check <name> <command...>: passes when the command succeeds
+  local name=$1
+  shift
+  if "$@" >"$WORK/out" 2>&1; then
+    PASS=$((PASS + 1))
+  else
+    FAILS=$((FAILS + 1))
+    echo "FAIL: $name"
+    sed 's/^/    /' "$WORK/out"
+  fi
+}
+ctx_json() { # ctx_json <jq filter> <script args...>
+  local filter=$1
+  shift
+  bash "$CTX" "$@" | jq -e "$filter"
+}
+ctx_text() { bash "$CTX" --format text; }
+named_skill_exists() {
+  local p
+  p=$(ctx_text | sed -nE 's/.* index at (.*SKILL\.md) and the area .*/\1/p')
+  [ -f "$p" ]
+}
+pointer_is_short() { [ "$(ctx_text | wc -c)" -lt 1000 ]; }
+pointer_names_no_vendor() { ! ctx_text | grep -Eiq 'claude|codex|cursor|copilot|openai|anthropic'; }
+odd_path_escaped() { # odd_path_escaped <plugin dir> <format>
+  bash "$1/hooks/session-context.sh" --format "$2" |
+    jq -e --arg p "$1/skills/engineering/SKILL.md" '(.hookSpecificOutput.additionalContext // .additionalContext) | contains($p)'
+}
+hook_configs_run_script() {
+  local f
+  for f in "$PLUGIN/hooks/hooks.json" "$PLUGIN/com.github.copilot/hooks/hooks.json"; do
+    jq -e '[.. | strings | select(test("hooks/session-context.sh"))] | length > 0' "$f" >/dev/null || { echo "$f"; return 1; }
+  done
+}
+cursor_rule_matches_hook() {
+  local want got
+  # shellcheck disable=SC2016 # the backticks are literal Markdown
+  want=$(ctx_text | sed -E 's/ index at .*SKILL\.md and the area / index (its `SKILL.md`) and the area /')
+  got=$(awk 'f >= 2; /^---$/ { f++ }' "$PLUGIN/cursor/rules/engineering.mdc" | sed '/./,$!d')
+  [ "$want" = "$got" ] || { printf 'want: %s\ngot:  %s\n' "$want" "$got"; return 1; }
+}
+
+check "context script is executable" test -x "$CTX"
+check "SessionStart output is hook JSON naming the event" \
+  ctx_json '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | test("write or change code"))'
+check "SubagentStart output names its event" \
+  ctx_json '.hookSpecificOutput.hookEventName == "SubagentStart"' --event SubagentStart
+check "an unknown event falls back to SessionStart" \
+  ctx_json '.hookSpecificOutput.hookEventName == "SessionStart"' --event Bogus
+check "copilot output has top-level additionalContext" \
+  ctx_json '(.additionalContext | length) > 0 and (has("hookSpecificOutput") | not)' --format copilot
+check "the pointer names the installed SKILL.md, which exists" named_skill_exists
+check "the pointer stays short (it lands in every session)" pointer_is_short
+check "the pointer never names an agent or vendor" pointer_names_no_vendor
+
+# A plugin path with a space, a quote and a backslash still makes valid JSON.
+ODD="$WORK/odd \"dir\\ x/engineering"
+mkdir -p "$ODD/hooks" "$ODD/skills/engineering"
+cp "$CTX" "$ODD/hooks/"
+touch "$ODD/skills/engineering/SKILL.md"
+check "odd install path is escaped" odd_path_escaped "$ODD" hook
+check "odd install path is escaped for copilot" odd_path_escaped "$ODD" copilot
+rm -f "$ODD/skills/engineering/SKILL.md"
+check "without the skill file the pointer names the skill only" \
+  grep -q "skill's index and the area" <<<"$(bash "$ODD/hooks/session-context.sh" --format text)"
+
+check "every hook config runs the context script" hook_configs_run_script
+check "session and subagent hooks for the hooks/hooks.json readers" \
+  jq -e '.hooks | has("SessionStart") and has("SubagentStart")' "$PLUGIN/hooks/hooks.json"
+check "sessionStart hook for the com.github.copilot reader" \
+  jq -e '.version == 1 and (.hooks | has("sessionStart"))' "$PLUGIN/com.github.copilot/hooks/hooks.json"
+check "Cursor manifest ships the rule and points at an empty hooks file" \
+  jq -e '.rules == "./cursor/rules/" and .hooks == "./cursor/hooks.json"' "$PLUGIN/.cursor-plugin/plugin.json"
+check "Cursor's hooks file runs nothing" jq -e '.version == 1 and .hooks == {}' "$PLUGIN/cursor/hooks.json"
+claude_hook_cmd() { # claude_hook_cmd <event>: the configured command, run through sh as an agent runs it
+  sh -c "$(jq -r --arg e "$1" '.hooks[$e][0].hooks[0].command' "$PLUGIN/hooks/hooks.json")"
+}
+copilot_hook_cmd() {
+  bash -c "$(jq -r '.hooks.sessionStart[0].bash' "$PLUGIN/com.github.copilot/hooks/hooks.json")"
+}
+claude_hook_prints() { # claude_hook_prints <event>
+  CLAUDE_PLUGIN_ROOT="$PLUGIN" claude_hook_cmd "$1" | jq -e --arg e "$1" '.hookSpecificOutput.hookEventName == $e' >/dev/null
+}
+claude_hook_quiet_without_root() {
+  [ -z "$(CLAUDE_PLUGIN_ROOT='' claude_hook_cmd "$1")" ]
+}
+copilot_hook_prints() {
+  PLUGIN_ROOT="$PLUGIN" copilot_hook_cmd | jq -e '.additionalContext | length > 0' >/dev/null
+}
+copilot_hook_empty_without_root() {
+  [ "$(PLUGIN_ROOT='' copilot_hook_cmd)" = "{}" ]
+}
+for ev in SessionStart SubagentStart; do
+  check "configured $ev command prints its context" claude_hook_prints "$ev"
+  check "configured $ev command does nothing without a plugin root" claude_hook_quiet_without_root "$ev"
+done
+check "configured copilot command prints its context" copilot_hook_prints
+check "configured copilot command answers {} without a plugin root" copilot_hook_empty_without_root
+check "Cursor rule always applies" grep -qx 'alwaysApply: true' "$PLUGIN/cursor/rules/engineering.mdc"
+check "Cursor rule says what the hook says" cursor_rule_matches_hook
+check "skill description triggers on writing or changing code" \
+  grep -Eq '^description:.*writing or changing code' "$PLUGIN/skills/engineering/SKILL.md"
 
 echo
 echo "$PASS passed, $FAILS failed"

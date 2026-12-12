@@ -1,0 +1,24 @@
+{
+  "name": "engineering",
+  "version": "0.3.0",
+  "description": "Engineering defaults, each with its reason, for starting or extending a project: shipping, repository layout and scripts, when to add a dependency, designing so an agent can verify its own work, tokens and secrets, and iOS and macOS setup. Installed, it points every session at the rules; one line in a repo's AGENTS.md does the same without it",
+  "author": {
+    "name": "Kyle Satti",
+    "url": "https://github.com/ky1ejs"
+  },
+  "homepage": "https://github.com/ky1ejs/claude-plugins/tree/main/plugins/engineering",
+  "repository": "https://github.com/ky1ejs/claude-plugins",
+  "license": "MIT",
+  "keywords": [
+    "engineering",
+    "conventions",
+    "dependencies",
+    "ci",
+    "release",
+    "ios",
+    "macos"
+  ],
+  "skills": "./skills/",
+  "rules": "./cursor/rules/",
+  "hooks": "./cursor/hooks.json"
+}
