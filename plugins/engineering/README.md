@@ -1,6 +1,6 @@
 # engineering
 
-Engineering defaults for starting or extending a project, each with the reason behind it: shipping, the repository, dependencies, designing so an agent can verify its own work, security, and iOS and macOS setup.
+Engineering defaults for starting or extending a project, each with the reason behind it: shipping, the repository, dependencies, designing so an agent can verify its own work, security, GitHub repository setup, and iOS and macOS setup.
 
 The rules are plain text in one skill. They reach a session in three ways, and none of them needs hooks or the agent loop's harness:
 
@@ -17,13 +17,17 @@ engineering/
   skills/engineering/
     SKILL.md                        the index: which area to read, how to apply and review the rules
     any-tech.md                     shipping, repository, dependencies, design for verification, security
+    github.md                       GitHub: settings, rulesets, review gate and approver app, Actions, environments, Dependabot
+    github-setup.md                 the commands that apply github.md to a repo, in order
     apple.md                        iOS and macOS: project, signing, release, platform services
-  checks/                           optional CI scripts a repo copies in (below)
+  checks/                           optional scripts a repo copies in or a person runs (below)
     verify-release-artifacts.sh     every expected artifact exists; Apple ones signed, stapled, accepted
     check-apple-project.sh          no committed .xcodeproj, explicit deployment target, Xcode version pinned in CI
     check-actions-pinned.sh         every GitHub Actions reference pinned to a commit SHA
+    check-github-repo.sh            a GitHub repo's settings against github.md; read-only, prints fixes with --plan
   templates/engineering-checks.yml  GitHub Actions workflow that runs the repo checks
-  tests/run.sh                      tests for the checks, with stub Apple tools
+  templates/github/                 rulesets, Dependabot config, release notes config, review gate workflows and script
+  tests/run.sh                      tests for the checks, with stub Apple tools and a stub gh
 ```
 
 To add an area, such as a web or backend stack, add a file beside `any-tech.md` and a row to the table in `SKILL.md`. An agent then loads only the areas its task touches.
@@ -33,7 +37,7 @@ To add an area, such as a web or backend stack, add a file beside `any-tech.md` 
 Add this line to the repo's `AGENTS.md`, under a heading such as "Rules" or at the end. It is the only text it needs; the rules stay in this plugin, so a change here reaches every repo without copying.
 
 ```
-- Engineering rules: before you start a project, write or change code, add or upgrade a dependency, change CI, the build or a release, add or change a token or secret, add a platform service, or review a pull request, read the `engineering` skill's index and the areas your task touches. If that skill isn't installed, read https://raw.githubusercontent.com/ky1ejs/kstack/main/plugins/engineering/skills/engineering/SKILL.md and the area files beside it.
+- Engineering rules: before you start a project, write or change code, add or upgrade a dependency, change CI or the repo's settings, the build or a release, add or change a token or secret, add a platform service, or review a pull request, read the `engineering` skill's index and the areas your task touches. If that skill isn't installed, read https://raw.githubusercontent.com/ky1ejs/kstack/main/plugins/engineering/skills/engineering/SKILL.md and the area files beside it.
 ```
 
 The line names the triggers, so it works even where the agent wouldn't have chosen the skill itself. The address is the fallback for a session without the plugin, such as a cloud session or a tool that doesn't install plugins. It follows `main`, so a repo always gets the current rules; it needs the session to have web access.
@@ -94,4 +98,14 @@ The repo keeps its own copy, so the checks change only when someone copies them 
 | Pin the Xcode version in CI | `check-apple-project.sh`: every job on a macOS runner, including a matrix that lists one, selects a versioned Xcode (not bare `Xcode.app` or `latest-stable`) |
 | Pin each dependency to an exact version or revision | `check-actions-pinned.sh` for GitHub Actions (commit SHA) and `docker://` images (`@sha256:` digest); package managers' own lockfile checks for the rest |
 
-These scripts don't cover the other rules yet, though some could be scripted later, such as strict concurrency and pinning the project generator and toolchain versions. Until then the cold reviewer checks them on every pull request. Two Security rules sit in the repo host's settings rather than in CI: restricting the signing environment to the default branch, and withholding pull request credentials from forks. Set them there.
+These scripts don't cover the other rules yet, though some could be scripted later, such as strict concurrency and pinning the project generator and toolchain versions. Until then the cold reviewer checks them on every pull request. Two Security rules sit in the repo host's settings rather than in CI: restricting the signing environment to the default branch, and withholding pull request credentials from forks. On GitHub, `check-github-repo.sh` checks both.
+
+## Checking a GitHub repo's settings
+
+`checks/check-github-repo.sh` reads a repo's settings, rulesets, environments, Dependabot config and workflows, and prints each rule in `github.md` as `ok`, `missing` or `unknown`. It only reads. With `--plan` it prints the `gh` command that would fix each missing rule, for a person to read and run; `skills/engineering/github-setup.md` walks through them in order. Most settings can be read only by an admin, so run it signed in as one; it doesn't belong in CI, whose token can't read them. It needs `gh` and `jq`.
+
+```
+checks/check-github-repo.sh --repo OWNER/REPO --check build --plan
+```
+
+Each `--check` names a CI job the default branch must require besides `review-gate`.
