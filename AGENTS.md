@@ -7,6 +7,7 @@ This repo holds plugins for coding agents. Each plugin works in several agents, 
 - Instructions go in `plugins/<plugin>/skills/<skill>/`: `SKILL.md` with `name` and `description`, plus any files it reads beside it. Write them for any agent: no product names, model names or vendor-only commands.
 - Parts only one agent understands go in that agent's folder (`claude/`, `cursor/`) or manifest (`.claude-plugin/`, `.cursor-plugin/`). Vendor wording is fine there.
 - Rules that must hold even when the model gets them wrong go in a plugin's `harness/` scripts, and are also stated in its skills as a plain instruction. See "Harness rules" in `README.md`.
+- Settled choices are decision records in `docs/decisions/`. Read its `README.md` and open the records that touch your task.
 
 ## Changing a plugin
 

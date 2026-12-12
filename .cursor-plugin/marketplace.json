@@ -142,8 +142,8 @@
     {
       "name": "engineering",
       "source": "engineering",
-      "description": "Engineering defaults, each with its reason, for starting or extending a project: shipping, repository layout and scripts, when to add a dependency, designing so an agent can verify its own work, tokens and secrets, and iOS and macOS setup. One line in a repo's AGENTS.md makes every session read them",
-      "version": "0.2.1",
+      "description": "Engineering defaults, each with its reason, for starting or extending a project: shipping, repository layout and scripts, when to add a dependency, designing so an agent can verify its own work, tokens and secrets, GitHub repository setup, and iOS and macOS setup. One line in a repo's AGENTS.md makes every session read them",
+      "version": "0.3.0",
       "author": {
         "name": "Kyle Satti",
         "url": "https://github.com/ky1ejs"

@@ -1,0 +1,44 @@
+# Copy to .github/dependabot.yml. Keep the github-actions entry in every repo:
+# it is what moves the commit SHAs that workflows pin actions to. Add one entry
+# per package manager the repo uses, like the npm example below, and delete
+# the example if there is none.
+#
+# Dependabot's PRs are reviewed, not auto-merged: each one is a prompt to read
+# the release notes and adopt what the new version makes possible, not only to
+# move the version. See github.md in the engineering rules (Dependencies).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Wait before proposing a new release, so a release that is pulled or
+    # found to be compromised in its first days never reaches a PR. Security
+    # updates ignore this and arrive at once.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Example: one entry per package manager and folder.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # Minor and patch bumps in one PR, so a week's updates are one review.
+      minor-and-patch:
+        update-types: [minor, patch]
+      # Security fixes in their own PR, so they aren't held up by the rest.
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+    # Majors arrive one PR each. When one can't be taken yet, ignore it with
+    # the reason, so the next reader knows when to lift it:
+    # ignore:
+    #   - dependency-name: typescript
+    #     update-types: [version-update:semver-major]
+    #     # Reason: <what blocks it, and what would unblock it>

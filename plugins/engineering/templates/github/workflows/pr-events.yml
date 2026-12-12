@@ -1,0 +1,21 @@
+name: PR events
+
+# Starts the Review gate and Release workflows when a PR into main changes or is reviewed. Those run as they are on
+# main, with main's secrets, whoever opened the PR. This run does nothing itself and gets no access.
+# pull_request_target has no review event, and a review's own run on a fork's PR gets a read-only token, so the
+# gate needs workflow_run. See github.md in the engineering rules (Review gate).
+on:
+  pull_request:
+    branches: [ main ]
+    # edited covers a change of base branch. labeled and unlabeled let the release PR's labels choose its version.
+    types: [ opened, reopened, synchronize, ready_for_review, edited, labeled, unlabeled ]
+  pull_request_review:
+    types: [ submitted, dismissed ]
+
+permissions: {}
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "The Review gate and Release workflows pick this up."

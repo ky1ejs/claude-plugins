@@ -1,0 +1,78 @@
+name: Review gate
+
+# Sets the review-gate status that main's ruleset requires on every PR. It passes when an admin approved the PR's
+# latest commit, or when an admin opened the PR from this repository and admins made every push to its branch.
+# In that case the approver app also approves the PR, so it can auto-merge once its checks pass. See github.md in the engineering rules (Review gate).
+#
+# workflow_run runs this file and its script as they are on main, never a PR's copy, so a PR can't change the gate.
+# A fork's PR can't set the status either: its own runs get a read-only token.
+on:
+  workflow_run:
+    workflows: [ PR events ]
+    types: [ completed ]
+
+permissions: {}
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    # Runs for one branch queue rather than overlap, so an older verdict never lands after a newer one.
+    concurrency:
+      group: review-gate-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    outputs:
+      approve: ${{ steps.gate.outputs.approve }}
+    steps:
+      - uses: actions/checkout@<commit sha> # v6
+        with:
+          persist-credentials: false
+      - name: Set the review-gate status
+        id: gate
+        uses: actions/github-script@<commit sha> # v9
+        with:
+          script: |
+            const { runGate } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/review-gate.cjs`);
+            const approval = await runGate({ github, context, core });
+            if (approval) core.setOutput("approve", JSON.stringify(approval));
+
+  approve:
+    needs: gate
+    # Only when admins made every push, and only once the app is set up.
+    if: needs.gate.outputs.approve && vars.APPROVER_APP_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    # Holds the approver app's key, and only main can use it.
+    environment: approver-app
+    # The job's own token does the reads. The app's token only approves.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@<commit sha> # v3
+        with:
+          client-id: ${{ vars.APPROVER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.APPROVER_APP_PRIVATE_KEY }}
+          # Without owner or repositories, the token covers this repository only.
+          permission-pull-requests: write
+      - uses: actions/checkout@<commit sha> # v6
+        with:
+          persist-credentials: false
+      - name: Approve as the approver app
+        uses: actions/github-script@<commit sha> # v9
+        env:
+          APPROVAL: ${{ needs.gate.outputs.approve }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        with:
+          script: |
+            const { approve } = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/review-gate.cjs`);
+            const { number, sha } = JSON.parse(process.env.APPROVAL);
+            await approve(
+              { github, context, core },
+              { approver: getOctokit(process.env.APP_TOKEN), appLogin: `${process.env.APP_SLUG}[bot]`, number, sha },
+            );

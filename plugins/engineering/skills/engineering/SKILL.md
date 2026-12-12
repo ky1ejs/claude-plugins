@@ -1,6 +1,6 @@
 ---
 name: engineering
-description: Engineering defaults, each with its reason, for starting or extending a software project. Covers shipping (update channel, release verification, release notes, crash reporting), the repository (pinned toolchain, one script each for setup, build and test, README screenshots, Git LFS, decision records in docs/decisions/), when to add a dependency and how, designing so an agent can verify the work (fake-data mode, services behind interfaces, logic out of views), least-privilege tokens and secrets, and iOS and macOS project setup (generated Xcode project, signing, notarization, entitlements, strict concurrency). Use when starting a project, adding or upgrading a dependency, setting up or changing CI, the build or a release, adding a platform service such as the keychain or notifications, writing a repo's agent guidance, or reviewing a pull request against these rules.
+description: Engineering defaults, each with its reason, for starting or extending a software project. Covers shipping (update channel, release verification, release notes, crash reporting), the repository (pinned toolchain, one script each for setup, build and test, README screenshots, Git LFS, decision records in docs/decisions/), when to add a dependency and how, designing so an agent can verify the work (fake-data mode, services behind interfaces, logic out of views), least-privilege tokens and secrets, GitHub repo setup (settings, rulesets, a review gate, Actions permissions, Dependabot), and iOS and macOS project setup (generated Xcode project, signing, notarization, entitlements, strict concurrency). Use when starting a project or repo, changing a repo's settings, adding or upgrading a dependency, setting up or changing CI, the build or a release, adding a platform service such as the keychain or notifications, writing a repo's agent guidance, or reviewing a pull request against these rules.
 ---
 
 # Engineering rules
@@ -12,6 +12,7 @@ Read only the area your task touches. Each file beside this one is one area:
 | File | Read it when the task touches |
 |---|---|
 | `any-tech.md` | any project: shipping and releases, the repo's layout and scripts, CI, dependencies, testability, tokens and secrets |
+| `github.md` | a repository on GitHub: its settings, rulesets, how pull requests get approved, Actions permissions, environments and secrets, Dependabot. `github-setup.md` has the commands that apply it |
 | `apple.md` | an iOS or macOS app: the Xcode project, signing, notarization, distribution, entitlements, platform services. Read `any-tech.md` too |
 
 ## How to apply them
