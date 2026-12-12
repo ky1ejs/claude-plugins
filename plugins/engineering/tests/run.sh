@@ -47,6 +47,7 @@ cat >"$BIN/ditto" <<'STUB'
 [ "${FAIL_DITTO:-0}" = 1 ] && exit 1
 case "$3" in *noapp*) exit 0 ;; esac
 mkdir -p "$4/Example.app/Contents"
+case "$3" in *deep*) mkdir -p "$4/a/b/c/d/Deep.app/Contents" ;; esac
 STUB
 cat >"$BIN/unzip" <<'STUB'
 #!/usr/bin/env bash
@@ -79,6 +80,9 @@ expect "zip with an app off macOS" 1 env STUB_OS=Linux "$V" "$A/Example.zip"
 expect "unreadable zip" 1 env FAIL_UNZIP=1 "$V" "$A/noapp.zip"
 expect "zipped app not stapled" 1 env FAIL_STAPLER=1 "$V" "$A/Example.zip"
 expect "zipped app codesign fails" 1 env FAIL_CODESIGN=1 "$V" "$A/Example.zip"
+cp "$A/Example.zip" "$A/deep.zip"
+expect "zip with a deeply nested app" 0 "$V" "$A/deep.zip"
+grep -q "Deep.app" "$WORK/out" || { FAILS=$((FAILS + 1)); echo "FAIL: nested app not checked"; cat "$WORK/out"; }
 expect "app codesign fails" 1 env FAIL_CODESIGN=1 "$V" "$A/Example.app"
 expect "app rejected" 1 env FAIL_SPCTL=1 "$V" "$A/Example.app"
 expect "dmg not stapled" 1 env FAIL_STAPLER=1 "$V" "$A/Example.dmg"
@@ -165,8 +169,41 @@ mac_repo 'jobs:\n  a:\n    strategy:\n      matrix:\n        os: [ubuntu-latest,
 expect "macOS through a matrix" 1 "$P" "$R"
 mac_repo 'jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n'
 expect "Linux-only job" 0 "$P" "$R"
-mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - uses: maxim-lobanov/setup-xcode@0123456789abcdef0123456789abcdef01234567\n'
-expect "setup-xcode selects" 0 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - uses: maxim-lobanov/setup-xcode@0123456789abcdef0123456789abcdef01234567\n        with:\n          xcode-version: "16.2"\n'
+expect "setup-xcode with a version" 0 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - uses: maxim-lobanov/setup-xcode@0123456789abcdef0123456789abcdef01234567\n        with:\n          xcode-version: latest-stable\n'
+expect "setup-xcode latest-stable" 1 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - run: sudo xcode-select -s /Applications/Xcode.app\n'
+expect "unversioned Xcode.app" 1 "$P" "$R"
+# shellcheck disable=SC2016 # workflow text, not shell
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - run: echo "$DEVELOPER_DIR"\n'
+expect "only reads DEVELOPER_DIR" 1 "$P" "$R"
+# shellcheck disable=SC2016 # workflow text, not shell
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    env:\n      DEVELOPER_DIR: /Applications/Xcode_${{ env.XCODE }}.app/Contents/Developer\n    steps:\n      - run: xcodebuild\n'
+expect "job DEVELOPER_DIR from an expression" 0 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - run: xcodes select 16.2\n'
+expect "xcodes select with a version" 0 "$P" "$R"
+mac_repo 'jobs: # all jobs\n  build:\n    runs-on: macos-15\n    steps:\n      - run: xcodebuild\n'
+expect "jobs line with a comment" 1 "$P" "$R"
+mac_repo '"jobs":\n  "build":\n    "runs-on": macos-15\n    steps:\n      - run: xcodebuild\n'
+expect "quoted keys" 1 "$P" "$R"
+grep -q "job build runs on macOS" "$WORK/out" || { FAILS=$((FAILS + 1)); echo "FAIL: quoted job name misread"; cat "$WORK/out"; }
+
+deploy_repo() { # deploy_repo <spec name> <spec text> [<other file> <text>]
+  new_repo "$R"
+  printf '%b' "$2" >"$R/$1"
+  if [ $# -ge 4 ]; then mkdir -p "$R/$(dirname "$3")"; printf '%b' "$4" >"$R/$3"; fi
+  commit_all "$R"
+}
+deploy_repo project.yml 'settings:\n  base:\n    MACOSX_DEPLOYMENT_TARGET: "14.0"\n'
+expect "target as a build setting" 0 "$P" "$R"
+deploy_repo project.yml 'include:\n  - base.yml\n' base.yml 'options:\n  deploymentTarget:\n    iOS: "17.0"\n'
+expect "target in an included file" 0 "$P" "$R"
+deploy_repo Project.swift 'let project = Project.app(name: "App")\n' Tuist/ProjectDescriptionHelpers/Project+App.swift 'deploymentTargets: .iOS("17.0")\n'
+expect "target in a Tuist helper" 0 "$P" "$R"
+deploy_repo project.yml 'name: App\n' .github/workflows/ci.yml 'env:\n  MACOSX_DEPLOYMENT_TARGET: "14.0"\n'
+expect "target only in a workflow" 1 "$P" "$R"
+mac_repo 'jobs:\n  a:\n    runs-on: macos-15\n    steps:\n      - run: xcodes select 16.2\n'
 expect "run from a subfolder" 0 "$P" "$R/sub"
 expect "outside a git checkout" 2 "$P" "$WORK/artifacts"
 
@@ -176,7 +213,7 @@ SHA=0123456789abcdef0123456789abcdef01234567
 
 new_repo "$R"
 mkdir -p "$R/.github/workflows"
-printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@%s # v4\n      - uses: "actions/cache@%s"\n      - uses: ./local-action\n      - uses: docker://alpine:3\n' "$SHA" "$SHA" >"$R/.github/workflows/ci.yml"
+printf 'jobs:\n  a:\n    steps:\n      - uses: actions/checkout@%s # v4\n      - uses: "actions/cache@%s"\n      - uses: ./local-action\n      - uses: docker://alpine@sha256:%s\n' "$SHA" "$SHA" "$SHA${SHA:0:24}" >"$R/.github/workflows/ci.yml"
 commit_all "$R"
 expect "all pinned" 0 "$K" "$R"
 
@@ -189,6 +226,10 @@ mkdir -p "$R/.github/workflows"
 printf 'jobs:\n  a:\n    steps:\n      - name: checkout\n        uses: actions/checkout@v4\n' >"$R/.github/workflows/ci.yml"
 commit_all "$R"
 expect "tag reference" 1 "$K" "$R"
+
+printf 'jobs:\n  a:\n    steps:\n      - uses: docker://alpine:3\n' >"$R/.github/workflows/ci.yml"
+commit_all "$R"
+expect "docker image on a tag" 1 "$K" "$R"
 
 new_repo "$R"
 echo readme >"$R/README.md"

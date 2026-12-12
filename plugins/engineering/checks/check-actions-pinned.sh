@@ -6,7 +6,8 @@
 #
 # Usage: check-actions-pinned.sh [folder in the repo]   (default: the current
 # folder). It checks the whole repo that folder is in, and fails outside a git
-# checkout. Local actions (./path) and docker:// images are skipped. Exits 0
+# checkout. Local actions (./path) are skipped; a docker:// image must be
+# pinned to an @sha256: digest, since its tags move too. Exits 0
 # when every reference is pinned, 1 when any isn't, 2 when it can't run.
 
 set -u
@@ -27,11 +28,15 @@ while IFS= read -r f; do
     line=${hit%%:*}
     ref=$(printf '%s\n' "${hit#*:}" | sed -E 's/^[[:space:]]*-?[[:space:]]*uses:[[:space:]]*//; s/[[:space:]]+#.*$//; s/[[:space:]]+$//; s/^["'\'']//; s/["'\'']$//')
     case "$ref" in
-      ./*|docker://*) continue ;;
+      ./*) continue ;;
     esac
     COUNT=$((COUNT + 1))
-    if ! printf '%s\n' "$ref" | grep -Eq '@[0-9a-f]{40}$'; then
-      echo "FAIL: $f:$line: $ref isn't pinned to a full commit SHA"
+    case "$ref" in
+      docker://*) pin='@sha256:[0-9a-f]{64}$'; want="an image digest (@sha256:...)" ;;
+      *) pin='@[0-9a-f]{40}$'; want="a full commit SHA" ;;
+    esac
+    if ! printf '%s\n' "$ref" | grep -Eq "$pin"; then
+      echo "FAIL: $f:$line: $ref isn't pinned to $want"
       FAILED=1
     fi
   done <<EOF_HITS

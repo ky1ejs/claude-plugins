@@ -17,7 +17,7 @@
 # runs in the repo's own release job, after the build and before upload:
 #
 #   - name: Verify release artifacts
-#     run: scripts/engineering/verify-release-artifacts.sh build/App.dmg build/App.zip
+#     run: bash scripts/engineering/verify-release-artifacts.sh build/App.dmg build/App.zip
 #
 # List every artifact the release ships. Apple artifacts verify only on a
 # macOS runner.
@@ -38,11 +38,11 @@ jobs:
     steps:
       - uses: actions/checkout@<commit sha> # v4
       - name: Actions pinned to a commit SHA
-        run: scripts/engineering/check-actions-pinned.sh
+        run: bash scripts/engineering/check-actions-pinned.sh
 
   apple-project:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<commit sha> # v4
       - name: Generated project, deployment target, Xcode selected
-        run: scripts/engineering/check-apple-project.sh
+        run: bash scripts/engineering/check-apple-project.sh

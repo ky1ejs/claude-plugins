@@ -104,7 +104,7 @@ for artifact in "$@"; do
         label="$artifact: ${app#"$tmp"/}"
         check_stapled "$app" "$label" && check_app "$app" "$label"
       done <<EOF_APPS
-$(find "$tmp" -maxdepth 3 -type d -name '*.app' -prune)
+$(find "$tmp" -type d -name '*.app' -prune)
 EOF_APPS
       [ "$found" = 1 ] || fail "$artifact: lists an app but none unpacked"
       rm -rf "$tmp"
