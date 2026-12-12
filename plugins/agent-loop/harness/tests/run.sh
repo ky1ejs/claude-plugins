@@ -148,6 +148,10 @@ wf_reset; mkdir -p "$REPO/docs"; printf 'on: [pull_request_target]\npermissions:
 git -C "$REPO" add docs/x.yml; git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm "docs"; git -C "$REPO" push -q origin HEAD:main 2>/dev/null; git -C "$REPO" fetch -q origin
 git -C "$REPO" mv docs/x.yml .github/workflows/x.yml; git -C "$REPO" -c user.name=t -c user.email=t@example.com commit -qm "move"
 hook 2 "push a branch that moves a risky file into the workflows folder, from a subfolder" "$(bash_in 'git push -u origin loop/goal/task-1' "$REPO/sub/dir")"
+hook 2 "cd into a worktree and push HEAD to a named loop branch" "$(bash_in "cd $WORK/loop-goal-task-2 && git push -u origin HEAD:loop/goal/task-2")"
+hook 2 "push @ to a loop branch from another folder" "$(bash_in "git -C $WORK/loop-goal-task-2 push origin @:loop/goal/task-2")"
+wf_reset
+hook 0 "push HEAD to a loop branch from the worktree itself" "$(bash_in 'git push -u origin HEAD:loop/goal/task-1')"
 wf_reset
 
 # --- credentials and protected paths ----------------------------------------------------------
@@ -227,6 +231,7 @@ hook 2 "a doubled slash doesn't hide loop-review.yml" "$(bash_in 'echo x > .gith
 hook 2 "a ./ doesn't hide loop-review.yml" "$(file_in Write "$REPO/.github/./workflows/loop-review.yml")"
 hook 2 "a brace pattern over the gate files" "$(bash_in 'sed -i s/a/b/ .github/workflows/{loop-review,ci}.yml')"
 hook 2 "write a workflow through the contents API" "$(bash_in 'gh api -X PUT repos/o/r/contents/.github/workflows/x.yml -F content=@x.b64 -f message=m -f branch=loop/goal/task-1' "$REPO" author)"
+hook 2 "commit a workflow through GraphQL" "$(bash_in 'gh api graphql -f query="mutation { createCommitOnBranch(input: {fileChanges: {additions: [{path: \".github/workflows/x.yml\", contents: \"eA==\"}]}}) { commit { oid } } }"' "$REPO" author)"
 hook 0 "read a workflow through the contents API" "$(bash_in 'gh api repos/o/r/contents/.github/workflows/x.yml' "$REPO" author)"
 hook 2 "a glob over the workflows folder" "$(bash_in 'rm .github/workflows/*.yml')"
 hook 2 "write loop-review.yaml" "$(file_in Write "$REPO/.github/workflows/loop-review.yaml")"
@@ -333,6 +338,7 @@ hook 0 "codex apply_patch to a workflow" "$(jq -cn --arg d "$REPO" '{hook_event_
 hook 2 "codex apply_patch adds a write permission to a workflow" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Update File: .github/workflows/ci.yml\n@@\n-  contents: read\n+  contents: write\n*** End Patch"}}')"
 hook 2 "codex apply_patch adds a workflow with no permissions" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Add File: .github/workflows/n.yml\n+on: [pull_request]\n+jobs: {}\n*** End Patch"}}')"
 hook 0 "codex apply_patch adds a workflow with permissions" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Add File: .github/workflows/n.yml\n+on: [pull_request]\n+permissions: read-all\n+jobs: {}\n*** End Patch"}}')"
+hook 2 "codex apply_patch moves a file into the workflows folder and adds a risky trigger" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Update File: docs/x.yml\n*** Move to: .github/workflows/x.yml\n@@\n-on: [push]\n+on: [pull_request_target]\n*** End Patch"}}')"
 hook 2 "codex apply_patch to loop-review.yml" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Update File: .github/workflows/loop-review.yml\n@@\n-a\n+b\n*** End Patch"}}')"
 hook 2 "codex apply_patch deletes loop-review.yml" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Delete File: .github/workflows/loop-review.yml\n*** End Patch"}}')"
 hook 2 "codex apply_patch moves a workflow onto a gate file" "$(jq -cn --arg d "$REPO" '{hook_event_name:"PreToolUse", tool_name:"apply_patch", cwd:$d, tool_input:{command:"*** Begin Patch\n*** Update File: .github/workflows/x.yml\n*** Move to: .github/workflows/auto-approve.yml\n@@\n-a\n+b\n*** End Patch"}}')"
@@ -443,6 +449,7 @@ good_state; files '[{"filename":".github/workflows/big.yml","status":"modified",
 good_state; files '{"message":"Not Found","status":"404"}'; gate 1 "the PR's files won't read"
 good_state; printf 'on: [pull_request_target]\npermissions: write-all\n' > "$FAKE/content"; files '[{"filename":".github/workflows/x.yml","previous_filename":"docs/x.yml","status":"renamed","changes":0}]'; gate 1 "a PR that moves a risky file into the workflows folder"
 good_state; printf 'on: [pull_request]\npermissions: read-all\n' > "$FAKE/content"; files '[{"filename":".github/workflows/x.yml","previous_filename":".github/workflows/w.yml","status":"renamed","changes":0}]'; gate 0 "a PR that renames a workflow within the folder"
+good_state; printf 'on: [pull_request_target]\npermissions: write-all\n' > "$FAKE/content"; files '[{"filename":".github/workflows/x.yml","previous_filename":"docs/x.yml","status":"copied","changes":1,"patch":"@@ -1 +1 @@\n-a\n+b"}]'; gate 1 "a PR that copies a risky file into the workflows folder"
 good_state; printf 'on: [pull_request]\npermissions:\n  contents: read\n' > "$FAKE/content"; files '[{"filename":".github/workflows/ci.yml","status":"modified","changes":3,"patch":"@@ -1 +1,2 @@\n-permissions: read-all\n+permissions:\n+  contents: read"}]'; gate 0 "a PR that turns read-all into a permissions block"
 good_state; echo 2 > "$FAKE/threads"; gate 1 "unresolved threads"
 good_state; printf '0\n0\n1\n' > "$FAKE/threads"; gate 1 "an unresolved thread on a later page"

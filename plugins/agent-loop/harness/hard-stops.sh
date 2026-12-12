@@ -205,6 +205,7 @@ if [ "$WORKFLOW_WRITE" = 1 ]; then
       if ! al_is_workflow_path "$f" || al_is_gate_path "$f"; then continue; fi
       body=$(printf '%s\n' "$PATCH" | awk -v f="$f" '
         /^\*\*\* (Add|Update|Delete) File: / { on = (substr($0, index($0, ": ") + 2) == f); next }
+        /^\*\*\* Move to: / { if (substr($0, index($0, ": ") + 2) == f) on = 1; next }
         /^\*\*\* End Patch/ { on = 0 }
         on && /^\+/ { print substr($0, 2) }')
       if [ "$kind" = Add ]; then
@@ -213,7 +214,8 @@ if [ "$WORKFLOW_WRITE" = 1 ]; then
         add_workflow_reasons "$(printf '%s\n' "$body" | al_workflow_risks)"
       fi
     done <<PATCH_EOF
-$(printf '%s\n' "$PATCH" | awk '/^\*\*\* (Add|Update) File: / { print $2 "\t" substr($0, index($0, ": ") + 2) }')
+$(printf '%s\n' "$PATCH" | awk '/^\*\*\* (Add|Update) File: / { print $2 "\t" substr($0, index($0, ": ") + 2) }
+  /^\*\*\* Move to: / { print "Update\t" substr($0, index($0, ": ") + 2) }')
 PATCH_EOF
   else
     whole=$(al_json '.tool_input | objects | .content | strings')
@@ -357,6 +359,13 @@ check_pushed_ci() {
   # Paths in a diff's pathspec are relative to the folder git runs in, so run
   # it at the top of the work tree.
   top=$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null) || top=$CWD
+  # HEAD and its kin belong to one work tree. After cd or -C the hook can't
+  # tell which, so it would check another commit than the one pushed.
+  if [ "$moved" = 1 ]; then
+    case "$ref" in HEAD*|@|@[~^]*|*@\{*|*_HEAD*)
+      al_add_reason "A push from another folder that names $ref. Name the branch, or push from the worktree itself."; return ;;
+    esac
+  fi
   if ! sha=$(git -C "$top" rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null); then
     # git can't push what it can't find, unless the push runs in another folder.
     [ "$moved" = 1 ] && al_add_reason "A push from another folder whose CI changes the hard stops can't read. Push from the worktree itself."
@@ -496,8 +505,8 @@ check_gh_api() {
       if printf '%s' "$TEXT" | grep -Eq 'mergePullRequest|enablePullRequestAutoMerge'; then
         al_add_reason "Merge with gh pr merge <number> so the merge gate can check it."
       fi
-      if printf '%s' "$TEXT" | grep -Eq 'BranchProtectionRule|Ruleset|archiveRepository|deleteRepository|updateRepository|transferRepository|deleteRef|updateRef|createRef'; then
-        al_add_reason "Repo rules, settings and refs on the host are the human's."
+      if printf '%s' "$TEXT" | grep -Eq 'BranchProtectionRule|Ruleset|archiveRepository|deleteRepository|updateRepository|transferRepository|deleteRef|updateRef|createRef|createCommitOnBranch'; then
+        al_add_reason "Repo rules, settings and refs on the host are the human's. Commit with git and push the branch."
       fi
       if [ "$IS_REVIEWER" = 1 ]; then
         if printf '%s' "$TEXT" | grep -Eq 'APPROVE|REQUEST_CHANGES|resolveReviewThread|dismissPullRequestReview'; then

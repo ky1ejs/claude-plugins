@@ -140,11 +140,14 @@ if pages_raw=$(api --paginate "repos/$repo/pulls/$number/files?per_page=100" 2>/
       continue
     fi
     added=$(printf '%s\n' "$patch" | sed -n 's/^+//p')
-    # A file renamed from outside the workflows folder is new as a workflow,
-    # so it is judged whole, as the hook's push check does.
-    if [ "$st" = renamed ] && ! al_is_workflow_path "$prev"; then st=added; added=$(head_file "$f") || {
-      fail "Couldn't read $f at the PR's head."; continue; }
-    fi
+    # A file renamed or copied from outside the workflows folder is new as a
+    # workflow, so it is judged whole, as the hook's push check does.
+    case "$st" in renamed|copied)
+      if ! al_is_workflow_path "$prev"; then
+        st=added
+        added=$(head_file "$f") || { fail "Couldn't read $f at the PR's head."; continue; }
+      fi ;;
+    esac
     case "$st" in
       added|copied) risks=$(printf '%s\n' "$added" | al_workflow_file_risks) ;;
       *) risks=$( { printf '%s\n' "$added" | al_workflow_risks
