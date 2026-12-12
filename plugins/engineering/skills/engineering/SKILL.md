@@ -1,6 +1,6 @@
 ---
 name: engineering
-description: Engineering defaults, each with its reason, for starting or extending a software project. Covers shipping (update channel, release verification, release notes, crash reporting), the repository (pinned toolchain, one script each for setup, build and test, README screenshots, Git LFS, decision records in docs/decisions/), when to add a dependency and how, designing so an agent can verify the work (fake-data mode, services behind interfaces, logic out of views), least-privilege tokens and secrets, and iOS and macOS project setup (generated Xcode project, signing, notarization, entitlements, strict concurrency). Use when starting a project, adding or upgrading a dependency, setting up or changing CI, the build or a release, adding a platform service such as the keychain or notifications, writing a repo's agent guidance, or reviewing a pull request against these rules.
+description: Engineering defaults, each with its reason. Use when writing or changing code, starting a project, adding or upgrading a dependency, setting up or changing CI, the build or a release, adding or changing a token or secret, adding a platform service such as the keychain or notifications, writing a repo's agent guidance, or reviewing a pull request. Covers shipping (update channel, release verification, release notes, crash reporting), the repository (pinned toolchain, one script each for setup, build and test, README screenshots, Git LFS, decision records in docs/decisions/), when to add a dependency and how, designing so an agent can verify the work (fake-data mode, services behind interfaces, logic out of views), least-privilege tokens and secrets, and iOS and macOS project setup (generated Xcode project, signing, notarization, entitlements, strict concurrency).
 ---
 
 # Engineering rules
@@ -28,4 +28,4 @@ A reviewer reads the areas a pull request touches and checks the change against 
 
 ## Where these rules live
 
-These files are the one copy. A repo points at them with one line in its agent guidance rather than copying them, so a change here reaches every repo. The plugin's README shows the line.
+These files are the one copy. Where the plugin is installed, it points each session at this index when the session starts, in the agents that support that. A repo can also point at them with one line in its agent guidance, which reaches sessions without the plugin. Neither copies the rules, so a change here reaches every repo. The plugin's README shows the line and which agents get the pointer.

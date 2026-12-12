@@ -73,7 +73,7 @@ for dir in plugins/*/; do
       [ -n "$ref" ] || continue
       [ -e "$dir/$ref" ] || err "$file points at $ref, which doesn't exist"
     done <<EOF_REFS
-$(jq -r '[.outputStyles, .mcpServers, .commands, .agents, .hooks, .skills] | flatten | map(select(type == "string")) | .[]' "$file")
+$(jq -r '[.outputStyles, .mcpServers, .commands, .agents, .hooks, .skills, .rules] | flatten | map(select(type == "string")) | .[]' "$file")
 EOF_REFS
   done
 

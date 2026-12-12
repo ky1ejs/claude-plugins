@@ -1,0 +1,27 @@
+{
+  "description": "engineering: points every session and subagent at the engineering rules. Read by Claude Code and Codex. Prints a short pointer only and never blocks.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-context.sh\" --event SessionStart",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-context.sh\" --event SubagentStart",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

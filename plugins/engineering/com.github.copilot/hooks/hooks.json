@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "bash \"${PLUGIN_ROOT}/hooks/session-context.sh\" --format copilot",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
