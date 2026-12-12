@@ -281,13 +281,13 @@ good_repo() { # every setting as github.md wants it
   fix repos/o/r/actions/permissions/workflow '{"default_workflow_permissions": "read", "can_approve_pull_request_reviews": false}'
   fix repos/o/r/actions/permissions '{"enabled": true, "allowed_actions": "all", "sha_pinning_required": true}'
   fix repos/o/r/actions/permissions/fork-pr-contributor-approval '{"approval_policy": "all_external_contributors"}'
-  fix 'repos/o/r/collaborators?affiliation=all&per_page=100' '[{"login": "owner", "permissions": {"admin": true, "push": true}}, {"login": "reader", "permissions": {"admin": false, "push": false}}]'
+  fix 'repos/o/r/collaborators?affiliation=all&per_page=100&page=1' '[{"login": "owner", "permissions": {"admin": true, "push": true}}, {"login": "reader", "permissions": {"admin": false, "push": false}}]'
   fix repos/o/r/rules/branches/main '[{"type": "deletion", "ruleset_id": 1, "ruleset_source_type": "Repository"}, {"type": "non_fast_forward", "ruleset_id": 1, "ruleset_source_type": "Repository"}, {"type": "pull_request", "ruleset_id": 1, "ruleset_source_type": "Repository", "parameters": {"required_approving_review_count": 1, "dismiss_stale_reviews_on_push": true, "require_last_push_approval": true, "required_review_thread_resolution": true}}, {"type": "required_status_checks", "ruleset_id": 1, "ruleset_source_type": "Repository", "parameters": {"required_status_checks": [{"context": "review-gate", "integration_id": 15368}, {"context": "build"}]}}]'
   fix repos/o/r/rulesets/1 '{"id": 1, "target": "branch", "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}]}'
-  fix 'repos/o/r/rulesets?targets=tag&per_page=100' '[{"id": 2, "target": "tag", "enforcement": "active"}]'
+  fix 'repos/o/r/rulesets?targets=tag&per_page=100&page=1' '[{"id": 2, "target": "tag", "enforcement": "active"}]'
   fix repos/o/r/rulesets/2 '{"id": 2, "target": "tag", "conditions": {"ref_name": {"include": ["~ALL"]}}, "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}], "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}, {"actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always"}]}'
-  fix 'repos/o/r/environments?per_page=100' '{"environments": [{"name": "release", "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}]}'
-  fix 'repos/o/r/environments/release/deployment-branch-policies?per_page=100' '{"branch_policies": [{"name": "main", "type": "branch"}]}'
+  fix 'repos/o/r/environments?&per_page=100&page=1' '{"environments": [{"name": "release", "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}]}'
+  fix 'repos/o/r/environments/release/deployment-branch-policies?&per_page=100&page=1' '{"branch_policies": [{"name": "main", "type": "branch"}]}'
   fix 'repos/o/r/environments/release/secrets?per_page=1' '{"total_count": 1, "secrets": [{"name": "KEY"}]}'
   fix_file .github/dependabot.yml 'version: 2\nupdates:\n  - package-ecosystem: "github-actions"\n    directory: /\n'
   fix 'repos/o/r/contents/.github/workflows?ref=main' '[{"type": "file", "name": "ci.yml", "path": ".github/workflows/ci.yml"}]'
@@ -315,17 +315,17 @@ expect "admins bypass outside pull requests" 1 "$G" --repo o/r
 expect_out "bypass named" "missing: ruleset 1 lets only admins bypass it, through a pull request"
 
 good_repo
-fix 'repos/o/r/collaborators?affiliation=all&per_page=100' '[{"login": "owner", "permissions": {"admin": true, "push": true}}, {"login": "pat", "permissions": {"admin": false, "push": true}}]'
+fix 'repos/o/r/collaborators?affiliation=all&per_page=100&page=1' '[{"login": "owner", "permissions": {"admin": true, "push": true}}, {"login": "pat", "permissions": {"admin": false, "push": true}}]'
 expect "a writer who isn't an admin" 1 "$G" --repo o/r
 expect_out "writer named" "missing: only admins can push (also: pat)"
 
 good_repo
-fix 'repos/o/r/environments?per_page=100' '{"environments": [{"name": "release", "deployment_branch_policy": null}]}'
+fix 'repos/o/r/environments?&per_page=100&page=1' '{"environments": [{"name": "release", "deployment_branch_policy": null}]}'
 expect "environment open to every branch" 1 "$G" --repo o/r --plan
 expect_out "environment fix" "gh api -X POST repos/o/r/environments/release/deployment-branch-policies -f name=main -f type=branch"
 
 good_repo
-fix 'repos/o/r/environments/release/deployment-branch-policies?per_page=100' '{"branch_policies": [{"name": "main", "type": "branch"}, {"name": "release/*", "type": "branch"}]}'
+fix 'repos/o/r/environments/release/deployment-branch-policies?&per_page=100&page=1' '{"branch_policies": [{"name": "main", "type": "branch"}, {"name": "release/*", "type": "branch"}]}'
 expect "environment open to another branch" 1 "$G" --repo o/r
 
 good_repo
@@ -342,7 +342,7 @@ expect "no Dependabot config" 1 "$G" --repo o/r
 expect_out "Dependabot named" "missing: Dependabot updates GitHub Actions"
 
 good_repo
-fix 'repos/o/r/rulesets?targets=tag&per_page=100' '[]'
+fix 'repos/o/r/rulesets?targets=tag&per_page=100&page=1' '[]'
 expect "no tag ruleset" 1 "$G" --repo o/r
 
 good_repo
@@ -396,13 +396,50 @@ expect "tag ruleset bypass hidden" 3 "$G" --repo o/r
 expect_out "tag ruleset unknown" "unknown: tags can't be created"
 
 good_repo
-fix 'repos/o/r/environments?per_page=100' '{"environments": [{"name": "release", "deployment_branch_policy": {"protected_branches": true, "custom_branch_policies": false}}]}'
+fix 'repos/o/r/environments?&per_page=100&page=1' '{"environments": [{"name": "release", "deployment_branch_policy": {"protected_branches": true, "custom_branch_policies": false}}]}'
 expect "environment open to protected branches" 1 "$G" --repo o/r
 expect_out "protected branches named" "missing: environment release is limited to main"
 fix 'repos/o/r/environments/release/secrets?per_page=1' '{"total_count": 0, "secrets": []}'
 expect "environment with no secret isn't checked" 0 "$G" --repo o/r
 rm "$FIX/repos_o_r_environments_release_secrets_per_page_1"
 expect "environment secrets unreadable" 3 "$G" --repo o/r
+
+# Second review: printed commands keep what the repo has, and lists are paged.
+good_repo
+fix repos/o/r/rulesets/1 '{"id": 1, "name": "protect", "target": "branch", "enforcement": "active", "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH", "refs/heads/release/*"], "exclude": []}}, "bypass_actors": [], "rules": [{"type": "required_linear_history"}, {"type": "pull_request", "parameters": {"required_approving_review_count": 2, "required_reviewers": []}}, {"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": true, "required_status_checks": [{"context": "build", "integration_id": 99}, {"context": "review-gate", "integration_id": 15368}]}}]}'
+expect "merge into the repo's ruleset" 0 "$G" --repo o/r --update-ruleset 1 --check lint
+cp "$WORK/out" "$WORK/merged.json"
+merged() { # merged <name> <jq test on the printed ruleset>
+  if jq -e "$2" "$WORK/merged.json" >/dev/null; then PASS=$((PASS + 1)); else FAILS=$((FAILS + 1)); echo "FAIL: $1"; cat "$WORK/merged.json"; fi
+}
+merged "keeps the ruleset's branches" '.conditions.ref_name.include == ["~DEFAULT_BRANCH", "refs/heads/release/*"] and .name == "protect"'
+merged "keeps its other rules" 'any(.rules[]; .type == "required_linear_history")'
+merged "keeps its required checks" '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] == ["build", "review-gate", "lint"]'
+merged "keeps a check's app" 'any(.rules[].parameters.required_status_checks[]?; .context == "build" and .integration_id == 99)'
+merged "keeps pull request settings the template doesn't name" 'any(.rules[]; .type == "pull_request" and .parameters.required_reviewers == [] and .parameters.require_last_push_approval == true)'
+merged "one rule of each type" '[.rules[].type] | length == (unique | length)'
+merged "no read-only fields" 'has("id") | not'
+expect "unreadable ruleset" 3 "$G" --repo o/r --update-ruleset 9
+
+good_repo
+fix repos/o/r/actions/permissions '{"enabled": false}'
+expect "Actions off" 0 "$G" --repo o/r
+good_repo
+fix repos/o/r/actions/permissions '{"enabled": true, "allowed_actions": "selected", "sha_pinning_required": false}'
+expect "pinning off" 1 "$G" --repo o/r --plan
+expect_out "pinning fix keeps allowed actions" "-f allowed_actions=selected -F sha_pinning_required=true"
+
+good_repo
+fix_file .github/workflows/ci.yml 'on: pull_request\npermissions: write-all\njobs: {}\n'
+expect "write-all permissions" 1 "$G" --repo o/r
+expect_out "write-all named" "missing: .github/workflows/ci.yml sets top-level permissions, not write-all"
+
+good_repo
+page1=$(jq -cn '[range(100) | {login: "admin\(.)", permissions: {admin: true, push: true}}]')
+fix 'repos/o/r/collaborators?affiliation=all&per_page=100&page=1' "$page1"
+fix 'repos/o/r/collaborators?affiliation=all&per_page=100&page=2' '[{"login": "pat", "permissions": {"admin": false, "push": true}}]'
+expect "writer on the second page" 1 "$G" --repo o/r
+expect_out "second-page writer named" "missing: only admins can push (also: pat)"
 
 expect "unreadable repo" 3 "$G" --repo o/other
 expect "unknown argument" 3 "$G" --nope

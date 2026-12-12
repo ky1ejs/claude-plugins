@@ -43,7 +43,7 @@ gh api -X PUT repos/OWNER/REPO/immutable-releases
 Then check who can push, and lower anyone who isn't an admin to triage in Settings > Collaborators and teams:
 
 ```
-gh api 'repos/OWNER/REPO/collaborators?affiliation=all&per_page=100' --jq '.[] | select(.permissions.push and (.permissions.admin | not)) | .login'
+gh api --paginate 'repos/OWNER/REPO/collaborators?affiliation=all&per_page=100' --jq '.[] | select(.permissions.push and (.permissions.admin | not)) | .login'
 ```
 
 ## 2. GitHub Actions settings
@@ -130,14 +130,14 @@ The default branch's ruleset, with a `--check` for every CI job that must pass, 
 checks/check-github-repo.sh --print-ruleset --check build --check test | gh api -X POST repos/OWNER/REPO/rulesets --input -
 ```
 
-If the branch already has a ruleset, change that one instead, so two don't overlap. Find its ID:
+If the branch already has a ruleset, change that one instead, so two don't overlap. `--update-ruleset` merges the template's rules into it and keeps its branches, its other rules and the checks it already requires; it also limits its bypass list to admins through a pull request. Read what it prints before you pipe it. Find its ID:
 
 ```
 gh api repos/OWNER/REPO/rulesets --jq '.[] | select(.target == "branch") | "\(.id) \(.name)"'
 ```
 
 ```
-checks/check-github-repo.sh --print-ruleset --check build --check test | gh api -X PUT repos/OWNER/REPO/rulesets/RULESET_ID --input -
+checks/check-github-repo.sh --repo OWNER/REPO --update-ruleset RULESET_ID | gh api -X PUT repos/OWNER/REPO/rulesets/RULESET_ID --input -
 ```
 
 The tag ruleset:

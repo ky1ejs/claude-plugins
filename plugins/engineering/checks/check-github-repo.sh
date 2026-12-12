@@ -4,12 +4,16 @@
 #
 # Usage: check-github-repo.sh [--repo owner/repo] [--check name]... [--plan]
 #        check-github-repo.sh --print-ruleset [--check name]...
+#        check-github-repo.sh --repo owner/repo --update-ruleset id [--check name]...
 #
 # Each --check names a status check the default branch must require besides
 # review-gate, as the repo host shows it (a CI job's name). --plan also prints,
 # for each thing missing, the gh command that would fix it, for a person to
 # read and run; nothing is run. --print-ruleset prints
 # templates/github/ruleset-default-branch.json with the checks added.
+# --update-ruleset prints the repo's ruleset <id> with the template's rules and
+# bypass list merged in, for a PUT: it keeps the ruleset's name, enforcement,
+# branches, other rules and required checks.
 #
 # Prints one line per rule: "ok: ...", "missing: ..." or "unknown: ..." (it
 # couldn't read the setting, usually because only an admin can). Exit 0 when
@@ -25,12 +29,13 @@ REPO=""
 CHECKS=""
 PLAN=0
 PRINT=0
+UPDATE=""
 need_value() {
   if [ $# -lt 2 ] || [ -z "$2" ]; then echo "check-github-repo: $1 needs a value" >&2; exit 3; fi
 }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --repo|--check) need_value "$@" ;;
+    --repo|--check|--update-ruleset) need_value "$@" ;;
   esac
   case "$1" in
     --repo) REPO=$2; shift 2 ;;
@@ -38,16 +43,21 @@ while [ $# -gt 0 ]; do
 }$2"; shift 2 ;;
     --plan) PLAN=1; shift ;;
     --print-ruleset) PRINT=1; shift ;;
+    --update-ruleset) UPDATE=$2; shift 2 ;;
     *) echo "check-github-repo: unknown argument $1" >&2; exit 3 ;;
   esac
 done
 
 command -v jq >/dev/null 2>&1 || { echo "check-github-repo: needs jq" >&2; exit 3; }
 
-if [ "$PRINT" = 1 ]; then
+# The template with the --check names added to its required checks.
+template() {
   jq --argjson c "$(printf '%s\n' "$CHECKS" | jq -R 'select(length > 0) | {context: .}' | jq -s .)" \
     '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) += $c' \
     "$TEMPLATES/ruleset-default-branch.json"
+}
+if [ "$PRINT" = 1 ]; then
+  template
   exit $?
 fi
 
@@ -67,6 +77,19 @@ FIXES="$WORK/fixes"
 # not_found tells a 404 from any other failure.
 get() { gh api "$1" 2>"$ERR"; }
 not_found() { grep -q 'HTTP 404' "$ERR"; }
+# get_all <path with ?> [<jq path to the list>]: every page of a list, as one
+# array. Fails when a page can't be read.
+get_all() {
+  local page=1 all='[]' one
+  while :; do
+    one=$(get "$1&per_page=100&page=$page") || return 1
+    one=$(printf '%s' "$one" | jq -c "${2:-.}")
+    all=$(jq -cn --argjson a "$all" --argjson b "$one" '$a + $b')
+    [ "$(printf '%s' "$one" | jq length)" -lt 100 ] && break
+    page=$((page + 1))
+  done
+  printf '%s' "$all"
+}
 
 MISSING=0
 UNKNOWN=0
@@ -80,6 +103,38 @@ missing() { # missing <rule> [<fix command or # comment>]...
 unknown() { echo "unknown: $1"; UNKNOWN=1; }
 # is <json> <jq test>: whether the test holds for the JSON.
 is() { printf '%s' "$1" | jq -e "$2" >/dev/null 2>&1; }
+
+if [ -n "$UPDATE" ]; then
+  CUR=$(get "repos/$REPO/rulesets/$UPDATE") || { echo "check-github-repo: can't read ruleset $UPDATE of $REPO" >&2; exit 3; }
+  # Template rules replace the ruleset's rules of the same type. The pull
+  # request rule keeps any setting the template doesn't name, and the
+  # required checks keep every check the ruleset already requires.
+  template | jq --argjson cur "$CUR" '
+    . as $t
+    | ($t.rules | map(.type)) as $types
+    | ($cur.rules // []) as $old
+    | ($old | map(select(.type == "pull_request")) | .[0].parameters // {}) as $oldpr
+    | ($old | map(select(.type == "required_status_checks")) | .[0].parameters // {}) as $oldsc
+    | {
+        name: $cur.name,
+        target: $cur.target,
+        enforcement: $cur.enforcement,
+        conditions: $cur.conditions,
+        bypass_actors: $t.bypass_actors,
+        rules: (
+          ($old | map(select(.type as $x | $types | index($x) | not)))
+          + ($t.rules | map(
+              if .type == "pull_request" then .parameters = ($oldpr + .parameters)
+              elif .type == "required_status_checks" then
+                .parameters = ($oldsc + .parameters)
+                | .parameters.required_status_checks =
+                    (($oldsc.required_status_checks // []) + .parameters.required_status_checks
+                     | reduce .[] as $c ([]; if any(.[]; .context == $c.context) then . else . + [$c] end))
+              else . end))
+        )
+      }'
+  exit $?
+fi
 
 if ! REPO_JSON=$(get "repos/$REPO"); then
   echo "check-github-repo: can't read $REPO" >&2
@@ -193,8 +248,11 @@ if ! AP=$(get "repos/$REPO/actions/permissions"); then
   unknown "actions must be pinned to a commit SHA ($ADMIN_ONLY)"
 elif is "$AP" '.sha_pinning_required == true'; then
   ok "actions must be pinned to a commit SHA"
+elif is "$AP" '.enabled == false'; then
+  ok "actions must be pinned to a commit SHA (GitHub Actions is off)"
+elif ! allowed=$(printf '%s' "$AP" | jq -er '.allowed_actions'); then
+  unknown "actions must be pinned to a commit SHA (couldn't read which actions are allowed)"
 else
-  allowed=$(printf '%s' "$AP" | jq -r '.allowed_actions // "all"')
   missing "actions must be pinned to a commit SHA" \
     "# Run checks/check-actions-pinned.sh first: unpinned workflows fail once this is on." \
     "gh api -X PUT repos/$REPO/actions/permissions -F enabled=true -f allowed_actions=$allowed -F sha_pinning_required=true"
@@ -222,13 +280,13 @@ fi
 
 # Who can write. The review gate trusts admins' pushes, and a workflow on any
 # branch someone can push to could set its status.
-if ! COLLAB=$(get "repos/$REPO/collaborators?affiliation=all&per_page=100"); then
+if ! COLLAB=$(get_all "repos/$REPO/collaborators?affiliation=all"); then
   unknown "only admins can push (couldn't list collaborators)"
 else
   writers=$(printf '%s' "$COLLAB" | jq -r '.[] | select(.permissions.push == true and .permissions.admin != true) | .login')
   teams=""
   if is "$REPO_JSON" '.owner.type == "Organization"'; then
-    if TEAMS=$(get "repos/$REPO/teams?per_page=100"); then
+    if TEAMS=$(get_all "repos/$REPO/teams?"); then
       teams=$(printf '%s' "$TEAMS" | jq -r '.[] | select(.permission == "push" or .permission == "maintain") | .slug')
     else
       unknown "no team below admin can push (couldn't list teams)"
@@ -248,14 +306,14 @@ if ! RULES=$(get "repos/$REPO/rules/branches/$BRANCH"); then
   unknown "rules on $BRANCH (couldn't read them)"
 else
   # Change the repo's own ruleset on the branch if it has one, so two don't overlap; otherwise create one.
-  print_cmd="checks/check-github-repo.sh --print-ruleset$(printf '%s\n' "$CHECKS" | grep -v '^$' | sed 's/.*/ --check "&"/' | tr -d '\n')"
+  check_args=$(printf '%s\n' "$CHECKS" | grep -v '^$' | sed 's/.*/ --check "&"/' | tr -d '\n')
   own=$(printf '%s' "$RULES" | jq -r '[.[] | select(.ruleset_source_type == "Repository") | .ruleset_id | select(. != null)] | unique | .[0] // empty')
   if [ -n "$own" ]; then
-    rules_note="# Replace ruleset $own's rules with the template. --print-ruleset gives every rule and bypass; pass a --check for each check it should keep:"
-    rules_fix="$print_cmd | gh api -X PUT repos/$REPO/rulesets/$own --input -"
+    rules_note="# Merge the template's rules into ruleset $own, keeping its branches, other rules and required checks; it also limits its bypass list to admins through a pull request. Check the printed JSON first:"
+    rules_fix="checks/check-github-repo.sh --repo $REPO --update-ruleset $own$check_args | gh api -X PUT repos/$REPO/rulesets/$own --input -"
   else
     rules_note="# Create the ruleset, with a --check for each CI job $BRANCH must pass:"
-    rules_fix="$print_cmd | gh api -X POST repos/$REPO/rulesets --input -"
+    rules_fix="checks/check-github-repo.sh --print-ruleset$check_args | gh api -X POST repos/$REPO/rulesets --input -"
   fi
   rule_check() { # rule_check <description> <jq test on the rules list>
     if is "$RULES" "$2"; then
@@ -300,7 +358,7 @@ if get "repos/$REPO/branches/$BRANCH/protection" >/dev/null; then
 fi
 
 # A tag ruleset on every tag.
-if ! SETS=$(get "repos/$REPO/rulesets?targets=tag&per_page=100"); then
+if ! SETS=$(get_all "repos/$REPO/rulesets?targets=tag"); then
   unknown "tags can't be created, moved or deleted except by admins and GitHub Actions (couldn't list rulesets)"
 else
   found=0
@@ -325,24 +383,24 @@ else
 fi
 
 # Environments that hold a secret: each limited to the default branch.
-if ! ENVS=$(get "repos/$REPO/environments?per_page=100"); then
+if ! ENVS=$(get_all "repos/$REPO/environments?" .environments); then
   unknown "environments with secrets are limited to $BRANCH (couldn't list them)"
 else
-  for env in $(printf '%s' "$ENVS" | jq -r '.environments[]?.name | @uri'); do
-    name=$(printf '%s' "$ENVS" | jq -r --arg e "$env" '.environments[] | select((.name | @uri) == $e) | .name')
+  for env in $(printf '%s' "$ENVS" | jq -r '.[].name | @uri'); do
+    name=$(printf '%s' "$ENVS" | jq -r --arg e "$env" '.[] | select((.name | @uri) == $e) | .name')
     if ! SECRETS=$(get "repos/$REPO/environments/$env/secrets?per_page=1"); then
       unknown "environment $name is limited to $BRANCH, if it holds a secret (couldn't list its secrets; $ADMIN_ONLY)"
       continue
     fi
     is "$SECRETS" '.total_count > 0' || continue
-    policy=$(printf '%s' "$ENVS" | jq -c --arg e "$env" '.environments[] | select((.name | @uri) == $e) | .deployment_branch_policy')
+    policy=$(printf '%s' "$ENVS" | jq -c --arg e "$env" '.[] | select((.name | @uri) == $e) | .deployment_branch_policy')
     fix0="# A PUT may reset what it leaves out: add environment $name's reviewers and wait_timer to it if it has them."
     fix1="gh api -X PUT repos/$REPO/environments/$env -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'"
     fix2="gh api -X POST repos/$REPO/environments/$env/deployment-branch-policies -f name=$BRANCH -f type=branch"
     if is "$policy" '.custom_branch_policies == true'; then
-      if ! POL=$(get "repos/$REPO/environments/$env/deployment-branch-policies?per_page=100"); then
+      if ! POL=$(get_all "repos/$REPO/environments/$env/deployment-branch-policies?" .branch_policies); then
         unknown "environment $name is limited to $BRANCH (couldn't read its branches)"
-      elif printf '%s' "$POL" | jq -e --arg b "$BRANCH" '.branch_policies | length > 0 and all(.[]; .name == $b and (.type // "branch") == "branch")' >/dev/null; then
+      elif printf '%s' "$POL" | jq -e --arg b "$BRANCH" 'length > 0 and all(.[]; .name == $b and (.type // "branch") == "branch")' >/dev/null; then
         ok "environment $name is limited to $BRANCH"
       else
         missing "environment $name is limited to $BRANCH" "# Remove every branch and tag rule but $BRANCH from environment $name." "$fix2"
@@ -385,12 +443,13 @@ if WFS=$(get "repos/$REPO/contents/.github/workflows?ref=$BRANCH"); then
       wf_bad=1
       missing "$f doesn't use pull_request_target" "# Move $f to a pull_request run plus a workflow_run, as templates/github/workflows/ does."
     fi
-    if ! printf '%s\n' "$text" | tr -d '\r' | grep -Eq '^permissions:'; then
+    top=$(printf '%s\n' "$text" | tr -d '\r' | sed 's/#.*//' | grep -E '^permissions:' | head -1)
+    if [ -z "$top" ] || printf '%s\n' "$top" | grep -Eq 'write-all'; then
       wf_bad=1
-      missing "$f sets top-level permissions" "# Add a top-level permissions: block to $f (permissions: {} or contents: read), and grant more per job."
+      missing "$f sets top-level permissions, not write-all" "# Add a top-level permissions: block to $f (permissions: {} or contents: read), and grant more per job."
     fi
   done
-  [ "$wf_bad" = 0 ] && ok "workflows use no pull_request_target and set top-level permissions"
+  [ "$wf_bad" = 0 ] && ok "workflows use no pull_request_target and set top-level permissions, not write-all"
 elif not_found; then
   ok "no workflows"
 else
