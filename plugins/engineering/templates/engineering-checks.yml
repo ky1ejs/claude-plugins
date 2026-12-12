@@ -1,0 +1,48 @@
+# Optional checks for the engineering rules that a script can see. A repo opts
+# in by copying this file to .github/workflows/engineering-checks.yml and the
+# scripts it runs from this plugin's checks/ folder into scripts/engineering/.
+# Copying, rather than fetching the scripts at run time, keeps the checks
+# pinned: a change to the rules reaches the repo only when someone copies it
+# again.
+#
+# Delete the jobs whose rules the repo doesn't follow, for example
+# apple-project in a repo with no iOS or macOS app. Nothing here needs the
+# agent loop or its harness.
+#
+# Replace each <commit sha> with the full commit SHA of the action's release
+# you want (the tag it belongs to goes in the comment after it).
+# check-actions-pinned.sh fails until you do.
+#
+# The release rule ("every expected artifact exists and passes verification")
+# runs in the repo's own release job, after the build and before upload:
+#
+#   - name: Verify release artifacts
+#     run: bash scripts/engineering/verify-release-artifacts.sh build/App.dmg build/App.zip
+#
+# List every artifact the release ships. Apple artifacts verify only on a
+# macOS runner.
+
+name: engineering-checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  actions-pinned:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<commit sha> # v4
+      - name: Actions pinned to a commit SHA
+        run: bash scripts/engineering/check-actions-pinned.sh
+
+  apple-project:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<commit sha> # v4
+      - name: Generated project, deployment target, Xcode selected
+        run: bash scripts/engineering/check-apple-project.sh
