@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const gate = require("./review-gate.cjs");
 
-const permissions = { kyle: "admin", sam: "write" };
+const permissions = { alex: "admin", sam: "write" };
 
 // A GitHub stub for one PR. state holds what the API reports, and statuses collects the statuses set.
 function stubGitHub(state) {
@@ -59,7 +59,7 @@ const review = (login, state, commit_id) => ({ user: { login }, state, commit_id
 
 test("passes and approves an admin's PR when admins made every push since the branch was created", async () => {
   const state = {
-    pull: { number: 7, user: { login: "kyle" }, head: { ref: "feature", sha: "c", repo: { full_name: "example/repo" } } },
+    pull: { number: 7, user: { login: "alex" }, head: { ref: "feature", sha: "c", repo: { full_name: "example/repo" } } },
     reviews: [],
     activity: [],
   };
@@ -69,18 +69,18 @@ test("passes and approves an admin's PR when admins made every push since the br
 
   // Admins made every push, the creating push carrying new commits as usual. Pushes before an earlier deletion
   // don't matter.
-  state.activity = [push("c", "kyle"), push("b", "kyle", "branch_creation"), push("z", "sam")];
+  state.activity = [push("c", "alex"), push("b", "alex", "branch_creation"), push("z", "sam")];
   assert.deepEqual(await run(), { number: 7, sha: "c" });
   assert.deepEqual(last(), ["c", "success", "review-gate"]);
   assert.deepEqual(heads, ["example:feature"]);
 
   // Each of these needs an admin's approval instead.
   const needsApproval = {
-    "the log doesn't show the newest push yet": [push("b", "kyle"), push("a", "kyle", "branch_creation")],
-    "a collaborator pushed before the admin's latest push": [push("c", "kyle"), push("b", "sam"), push("a", "kyle", "branch_creation")],
-    "a collaborator created the branch": [push("c", "kyle"), push("a", "sam", "branch_creation")],
-    "the log doesn't reach back to the branch's creation": [push("c", "kyle"), push("b", "kyle")],
-    "an account with no access pushed": [push("c", null), push("a", "kyle", "branch_creation")],
+    "the log doesn't show the newest push yet": [push("b", "alex"), push("a", "alex", "branch_creation")],
+    "a collaborator pushed before the admin's latest push": [push("c", "alex"), push("b", "sam"), push("a", "alex", "branch_creation")],
+    "a collaborator created the branch": [push("c", "alex"), push("a", "sam", "branch_creation")],
+    "the log doesn't reach back to the branch's creation": [push("c", "alex"), push("b", "alex")],
+    "an account with no access pushed": [push("c", null), push("a", "alex", "branch_creation")],
   };
   for (const [reason, activity] of Object.entries(needsApproval)) {
     state.activity = activity;
@@ -89,13 +89,13 @@ test("passes and approves an admin's PR when admins made every push since the br
   }
 
   // A collaborator opened the PR.
-  state.activity = [push("c", "kyle"), push("a", "kyle", "branch_creation")];
+  state.activity = [push("c", "alex"), push("a", "alex", "branch_creation")];
   state.pull.user.login = "sam";
   assert.equal(await run(), null);
   assert.deepEqual(last(), ["c", "pending", "review-gate"]);
 
   // An admin's approval of the latest commit passes the gate, though the approver app doesn't approve.
-  state.reviews = [review("kyle", "APPROVED", "c")];
+  state.reviews = [review("alex", "APPROVED", "c")];
   assert.equal(await run(), null);
   assert.deepEqual(last(), ["c", "success", "review-gate"]);
 });
@@ -117,13 +117,13 @@ test("passes a PR only when an admin's latest decision approves its latest commi
   assert.deepEqual(heads, ["mallory:patch-1"]);
 
   const cases = [
-    ["an admin approved an earlier commit", [review("kyle", "APPROVED", "f1")], "pending"],
+    ["an admin approved an earlier commit", [review("alex", "APPROVED", "f1")], "pending"],
     ["a collaborator approved", [review("sam", "APPROVED", "f2")], "pending"],
     ["approver approved", [review("approver-app[bot]", "APPROVED", "f2")], "pending"],
-    ["an admin approved the latest commit", [review("kyle", "APPROVED", "f2")], "success"],
-    ["then only commented", [review("kyle", "APPROVED", "f2"), review("kyle", "COMMENTED", "f2")], "success"],
-    ["then the approval was dismissed", [review("kyle", "APPROVED", "f2"), review("kyle", "DISMISSED", "f2")], "pending"],
-    ["an admin asked for changes after approving", [review("kyle", "APPROVED", "f1"), review("kyle", "CHANGES_REQUESTED", "f2")], "pending"],
+    ["an admin approved the latest commit", [review("alex", "APPROVED", "f2")], "success"],
+    ["then only commented", [review("alex", "APPROVED", "f2"), review("alex", "COMMENTED", "f2")], "success"],
+    ["then the approval was dismissed", [review("alex", "APPROVED", "f2"), review("alex", "DISMISSED", "f2")], "pending"],
+    ["an admin asked for changes after approving", [review("alex", "APPROVED", "f1"), review("alex", "CHANGES_REQUESTED", "f2")], "pending"],
   ];
   for (const [reason, reviews, expected] of cases) {
     state.reviews = reviews;
@@ -132,14 +132,14 @@ test("passes a PR only when an admin's latest decision approves its latest commi
 });
 
 test("a commit passes when any open PR at that commit passes", async () => {
-  const admin = { number: 7, user: { login: "kyle" }, head: { ref: "feature", sha: "c", repo: { full_name: "example/repo" } } };
+  const admin = { number: 7, user: { login: "alex" }, head: { ref: "feature", sha: "c", repo: { full_name: "example/repo" } } };
   const copy = { number: 9, user: { login: "mallory" }, head: { ref: "feature", sha: "c", repo: { full_name: "mallory/repo" } } };
   const state = {
     pull: copy,
     open: [admin, copy],
     branch: "feature",
     reviews: [],
-    activity: [push("c", "kyle"), push("a", "kyle", "branch_creation")],
+    activity: [push("c", "alex"), push("a", "alex", "branch_creation")],
   };
   const { github, statuses } = stubGitHub(state);
 
@@ -156,7 +156,7 @@ test("a commit passes when any open PR at that commit passes", async () => {
 
 test("a failed read sets an error status, with a warning, rather than failing the job", async () => {
   const state = {
-    pull: { number: 7, user: { login: "kyle" }, head: { ref: "feature", sha: "c", repo: { full_name: "example/repo" } } },
+    pull: { number: 7, user: { login: "alex" }, head: { ref: "feature", sha: "c", repo: { full_name: "example/repo" } } },
     reviews: [],
     activity: [],
     failReads: true,

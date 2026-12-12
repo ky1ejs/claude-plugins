@@ -1,6 +1,6 @@
 # Setting up a GitHub repository
 
-The steps that apply `github.md` to a repo, in order. Each needs an admin of the repo, signed in to `gh`. Run the commands from `plugins/engineering` in a checkout of this plugin, with `OWNER/REPO` replaced. They change the repo's settings, so a person runs them, or says yes to each first.
+The steps that apply `github.md` to a repo, in order. Each needs an admin of the repo, signed in to `gh`. Run the commands from `plugins/engineering` in a checkout of this plugin, with `OWNER/REPO` replaced, and `DEFAULT_BRANCH` replaced with the repo's default branch. They change the repo's settings, so a person runs them, or says yes to each first.
 
 Start with the audit. It changes nothing, and `--plan` prints the commands for what is missing, which are the ones below:
 
@@ -85,7 +85,7 @@ gh api -X PUT repos/OWNER/REPO/environments/approver-app -F 'deployment_branch_p
 ```
 
 ```
-gh api -X POST repos/OWNER/REPO/environments/approver-app/deployment-branch-policies -f name=main -f type=branch
+gh api -X POST repos/OWNER/REPO/environments/approver-app/deployment-branch-policies -f name=DEFAULT_BRANCH -f type=branch
 ```
 
 4. Store the app's client ID as a variable and its key as the environment's secret:
@@ -112,7 +112,7 @@ Copy into the repo:
 | `release.yml` | `.github/release.yml`, if the repo publishes releases |
 | `dependabot.yml` | `.github/dependabot.yml`, with an entry per package manager |
 
-Replace each `<commit sha>` with the full SHA of the release named in the comment beside it, run the gate's tests in CI (`node --test .github/scripts/review-gate.test.cjs`), and give every workflow top-level `permissions:`. Merge this as a pull request before step 6, since the ruleset requires the `review-gate` status these workflows set.
+In `pr-events.yml`, replace `main` with `DEFAULT_BRANCH`. Replace each `<commit sha>` with the full SHA of the release named in the comment beside it, run the gate's tests in CI (`node --test .github/scripts/review-gate.test.cjs`), and give every workflow top-level `permissions:`. Merge this as a pull request before step 6, since the ruleset requires the `review-gate` status these workflows set.
 
 ## 5. Pin actions
 
@@ -149,7 +149,7 @@ gh api -X POST repos/OWNER/REPO/rulesets --input templates/github/ruleset-tags.j
 If the branch also has classic branch protection, remove it once the ruleset is active:
 
 ```
-gh api -X DELETE repos/OWNER/REPO/branches/main/protection
+gh api -X DELETE repos/OWNER/REPO/branches/DEFAULT_BRANCH/protection
 ```
 
 ## 7. Check

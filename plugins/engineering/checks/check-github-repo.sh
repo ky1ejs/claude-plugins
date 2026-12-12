@@ -127,8 +127,14 @@ else
   unknown "Dependabot alerts are on (couldn't read it)"
 fi
 
-if ! FIX_JSON=$(get "repos/$REPO/automated-security-fixes"); then
-  unknown "Dependabot security updates are on (couldn't read it)"
+if [ "$ADMIN" = 0 ]; then
+  unknown "Dependabot security updates are on ($ADMIN_ONLY)"
+elif ! FIX_JSON=$(get "repos/$REPO/automated-security-fixes"); then
+  if not_found; then
+    missing "Dependabot security updates are on" "gh api -X PUT repos/$REPO/automated-security-fixes"
+  else
+    unknown "Dependabot security updates are on (couldn't read it)"
+  fi
 elif is "$FIX_JSON" '.enabled == true and .paused != true'; then
   ok "Dependabot security updates are on"
 else
@@ -147,7 +153,9 @@ fi
 
 # A repo that publishes releases keeps them immutable.
 if RELEASES=$(get "repos/$REPO/releases?per_page=1") && is "$RELEASES" 'length > 0'; then
-  if ! IMM=$(get "repos/$REPO/immutable-releases"); then
+  if [ "$ADMIN" = 0 ]; then
+    unknown "releases are immutable ($ADMIN_ONLY)"
+  elif ! IMM=$(get "repos/$REPO/immutable-releases"); then
     if not_found; then
       missing "releases are immutable" "gh api -X PUT repos/$REPO/immutable-releases"
     else
@@ -239,12 +247,21 @@ fi
 if ! RULES=$(get "repos/$REPO/rules/branches/$BRANCH"); then
   unknown "rules on $BRANCH (couldn't read them)"
 else
-  rules_fix="checks/check-github-repo.sh --print-ruleset$(printf '%s\n' "$CHECKS" | grep -v '^$' | sed 's/.*/ --check "&"/' | tr -d '\n') | gh api -X POST repos/$REPO/rulesets --input -"
+  # Change the repo's own ruleset on the branch if it has one, so two don't overlap; otherwise create one.
+  print_cmd="checks/check-github-repo.sh --print-ruleset$(printf '%s\n' "$CHECKS" | grep -v '^$' | sed 's/.*/ --check "&"/' | tr -d '\n')"
+  own=$(printf '%s' "$RULES" | jq -r '[.[] | select(.ruleset_source_type == "Repository") | .ruleset_id | select(. != null)] | unique | .[0] // empty')
+  if [ -n "$own" ]; then
+    rules_note="# Replace ruleset $own's rules with the template. --print-ruleset gives every rule and bypass; pass a --check for each check it should keep:"
+    rules_fix="$print_cmd | gh api -X PUT repos/$REPO/rulesets/$own --input -"
+  else
+    rules_note="# Create the ruleset, with a --check for each CI job $BRANCH must pass:"
+    rules_fix="$print_cmd | gh api -X POST repos/$REPO/rulesets --input -"
+  fi
   rule_check() { # rule_check <description> <jq test on the rules list>
     if is "$RULES" "$2"; then
       ok "$1"
     else
-      missing "$1" "${rules_fix:+# Apply templates/github/ruleset-default-branch.json with --check for each CI job $BRANCH must pass, or edit the ruleset on $BRANCH to match it:}" "$rules_fix"
+      missing "$1" "${rules_fix:+$rules_note}" "$rules_fix"
       rules_fix=""
     fi
   }
@@ -287,28 +304,39 @@ if ! SETS=$(get "repos/$REPO/rulesets?targets=tag&per_page=100"); then
   unknown "tags can't be created, moved or deleted except by admins and GitHub Actions (couldn't list rulesets)"
 else
   found=0
+  tag_unknown=0
   for id in $(printf '%s' "$SETS" | jq -r '.[] | select(.target == "tag" and .enforcement == "active") | .id'); do
-    RS=$(get "repos/$REPO/rulesets/$id") || continue
-    if is "$RS" '(.conditions.ref_name.include | index("~ALL")) and ([.rules[].type] | contains(["creation", "update", "deletion"]))' \
-      && is "$RS" "all(.bypass_actors[]?; (.actor_type == \"RepositoryRole\" and .actor_id == 5) or .actor_type == \"OrganizationAdmin\" or (.actor_type == \"Integration\" and .actor_id == $ACTIONS_APP))"; then
+    RS=$(get "repos/$REPO/rulesets/$id") || { tag_unknown=1; continue; }
+    is "$RS" '(.conditions.ref_name.include | index("~ALL")) and ([.rules[].type] | contains(["creation", "update", "deletion"]))' || continue
+    if ! is "$RS" '.bypass_actors != null'; then
+      tag_unknown=1
+    elif is "$RS" "all(.bypass_actors[]; (.actor_type == \"RepositoryRole\" and .actor_id == 5) or .actor_type == \"OrganizationAdmin\" or (.actor_type == \"Integration\" and .actor_id == $ACTIONS_APP))"; then
       found=1
     fi
   done
   if [ "$found" = 1 ]; then
     ok "tags can't be created, moved or deleted except by admins and GitHub Actions"
+  elif [ "$tag_unknown" = 1 ]; then
+    unknown "tags can't be created, moved or deleted except by admins and GitHub Actions (couldn't read a tag ruleset's bypass list; $ADMIN_ONLY)"
   else
     missing "tags can't be created, moved or deleted except by admins and GitHub Actions" \
       "gh api -X POST repos/$REPO/rulesets --input templates/github/ruleset-tags.json"
   fi
 fi
 
-# Environments: each limited to the default branch.
+# Environments that hold a secret: each limited to the default branch.
 if ! ENVS=$(get "repos/$REPO/environments?per_page=100"); then
-  unknown "environments are limited to $BRANCH (couldn't list them)"
+  unknown "environments with secrets are limited to $BRANCH (couldn't list them)"
 else
   for env in $(printf '%s' "$ENVS" | jq -r '.environments[]?.name | @uri'); do
     name=$(printf '%s' "$ENVS" | jq -r --arg e "$env" '.environments[] | select((.name | @uri) == $e) | .name')
+    if ! SECRETS=$(get "repos/$REPO/environments/$env/secrets?per_page=1"); then
+      unknown "environment $name is limited to $BRANCH, if it holds a secret (couldn't list its secrets; $ADMIN_ONLY)"
+      continue
+    fi
+    is "$SECRETS" '.total_count > 0' || continue
     policy=$(printf '%s' "$ENVS" | jq -c --arg e "$env" '.environments[] | select((.name | @uri) == $e) | .deployment_branch_policy')
+    fix0="# A PUT may reset what it leaves out: add environment $name's reviewers and wait_timer to it if it has them."
     fix1="gh api -X PUT repos/$REPO/environments/$env -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'"
     fix2="gh api -X POST repos/$REPO/environments/$env/deployment-branch-policies -f name=$BRANCH -f type=branch"
     if is "$policy" '.custom_branch_policies == true'; then
@@ -319,10 +347,9 @@ else
       else
         missing "environment $name is limited to $BRANCH" "# Remove every branch and tag rule but $BRANCH from environment $name." "$fix2"
       fi
-    elif is "$policy" '.protected_branches == true'; then
-      ok "environment $name is limited to protected branches (only $BRANCH, while it is the only protected branch)"
     else
-      missing "environment $name is limited to $BRANCH" "$fix1" "$fix2"
+      # "Protected branches" lets every protected branch in, and every branch when none is protected.
+      missing "environment $name is limited to $BRANCH" "$fix0" "$fix1" "$fix2"
     fi
   done
 fi
@@ -353,7 +380,8 @@ if WFS=$(get "repos/$REPO/contents/.github/workflows?ref=$BRANCH"); then
       wf_bad=1
       continue
     fi
-    if printf '%s\n' "$text" | grep -Eq '^[[:space:]]*pull_request_target[[:space:]]*:?'; then
+    # Any mention outside a comment: on: pull_request_target, a flow list, a block list or a key.
+    if printf '%s\n' "$text" | sed 's/#.*//' | grep -Eq '(^|[^[:alnum:]_-])pull_request_target([^[:alnum:]_-]|$)'; then
       wf_bad=1
       missing "$f doesn't use pull_request_target" "# Move $f to a pull_request run plus a workflow_run, as templates/github/workflows/ does."
     fi

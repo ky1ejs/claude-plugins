@@ -282,12 +282,13 @@ good_repo() { # every setting as github.md wants it
   fix repos/o/r/actions/permissions '{"enabled": true, "allowed_actions": "all", "sha_pinning_required": true}'
   fix repos/o/r/actions/permissions/fork-pr-contributor-approval '{"approval_policy": "all_external_contributors"}'
   fix 'repos/o/r/collaborators?affiliation=all&per_page=100' '[{"login": "owner", "permissions": {"admin": true, "push": true}}, {"login": "reader", "permissions": {"admin": false, "push": false}}]'
-  fix repos/o/r/rules/branches/main '[{"type": "deletion", "ruleset_id": 1}, {"type": "non_fast_forward", "ruleset_id": 1}, {"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 1, "dismiss_stale_reviews_on_push": true, "require_last_push_approval": true, "required_review_thread_resolution": true}}, {"type": "required_status_checks", "ruleset_id": 1, "parameters": {"required_status_checks": [{"context": "review-gate", "integration_id": 15368}, {"context": "build"}]}}]'
+  fix repos/o/r/rules/branches/main '[{"type": "deletion", "ruleset_id": 1, "ruleset_source_type": "Repository"}, {"type": "non_fast_forward", "ruleset_id": 1, "ruleset_source_type": "Repository"}, {"type": "pull_request", "ruleset_id": 1, "ruleset_source_type": "Repository", "parameters": {"required_approving_review_count": 1, "dismiss_stale_reviews_on_push": true, "require_last_push_approval": true, "required_review_thread_resolution": true}}, {"type": "required_status_checks", "ruleset_id": 1, "ruleset_source_type": "Repository", "parameters": {"required_status_checks": [{"context": "review-gate", "integration_id": 15368}, {"context": "build"}]}}]'
   fix repos/o/r/rulesets/1 '{"id": 1, "target": "branch", "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}]}'
   fix 'repos/o/r/rulesets?targets=tag&per_page=100' '[{"id": 2, "target": "tag", "enforcement": "active"}]'
   fix repos/o/r/rulesets/2 '{"id": 2, "target": "tag", "conditions": {"ref_name": {"include": ["~ALL"]}}, "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}], "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}, {"actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always"}]}'
   fix 'repos/o/r/environments?per_page=100' '{"environments": [{"name": "release", "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}]}'
   fix 'repos/o/r/environments/release/deployment-branch-policies?per_page=100' '{"branch_policies": [{"name": "main", "type": "branch"}]}'
+  fix 'repos/o/r/environments/release/secrets?per_page=1' '{"total_count": 1, "secrets": [{"name": "KEY"}]}'
   fix_file .github/dependabot.yml 'version: 2\nupdates:\n  - package-ecosystem: "github-actions"\n    directory: /\n'
   fix 'repos/o/r/contents/.github/workflows?ref=main' '[{"type": "file", "name": "ci.yml", "path": ".github/workflows/ci.yml"}]'
   fix_file .github/workflows/ci.yml 'on: pull_request\npermissions:\n  contents: read\njobs: {}\n'
@@ -358,6 +359,50 @@ expect "no releases, so mutability doesn't matter" 0 "$G" --repo o/r
 good_repo
 fix repos/o/r/branches/main/protection '{"url": "x"}'
 expect "classic branch protection too" 1 "$G" --repo o/r
+
+# Review fixes: each case below once passed when it shouldn't have.
+for form in 'on: pull_request_target\n' 'on: [push, pull_request_target]\n' 'on:\n  - pull_request_target\n' 'on:\n  "pull_request_target":\n'; do
+  good_repo
+  fix_file .github/workflows/ci.yml "${form}permissions: {}\njobs: {}\n"
+  expect "pull_request_target found in: $form" 1 "$G" --repo o/r
+done
+good_repo
+fix_file .github/workflows/ci.yml 'on: pull_request # not pull_request_target\npermissions: {}\njobs: {}\n'
+expect "pull_request_target only in a comment" 0 "$G" --repo o/r
+
+good_repo
+fix repos/o/r/rules/branches/main '[{"type": "deletion", "ruleset_id": 1, "ruleset_source_type": "Repository"}]'
+expect "the repo's own ruleset lacks rules" 1 "$G" --repo o/r --plan
+expect_out "plan changes the repo's own ruleset" "| gh api -X PUT repos/o/r/rulesets/1 --input -"
+good_repo
+fix repos/o/r/rules/branches/main '[]'
+expect "no ruleset" 1 "$G" --repo o/r --plan
+expect_out "plan creates one when the repo has none" "| gh api -X POST repos/o/r/rulesets --input -"
+
+good_repo
+rm "$FIX/repos_o_r_automated-security-fixes"
+expect "security updates off" 1 "$G" --repo o/r --plan
+expect_out "security updates fix" "gh api -X PUT repos/o/r/automated-security-fixes"
+
+good_repo
+fix repos/o/r '{"default_branch": "main", "private": false, "permissions": {"admin": false}, "owner": {"type": "User"}, "delete_branch_on_merge": true, "allow_auto_merge": true, "security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}'
+expect "not an admin" 3 "$G" --repo o/r
+expect_out "immutable releases unknown without admin" "unknown: releases are immutable"
+expect_out "security updates unknown without admin" "unknown: Dependabot security updates are on"
+
+good_repo
+fix repos/o/r/rulesets/2 '{"id": 2, "target": "tag", "conditions": {"ref_name": {"include": ["~ALL"]}}, "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}], "bypass_actors": null}'
+expect "tag ruleset bypass hidden" 3 "$G" --repo o/r
+expect_out "tag ruleset unknown" "unknown: tags can't be created"
+
+good_repo
+fix 'repos/o/r/environments?per_page=100' '{"environments": [{"name": "release", "deployment_branch_policy": {"protected_branches": true, "custom_branch_policies": false}}]}'
+expect "environment open to protected branches" 1 "$G" --repo o/r
+expect_out "protected branches named" "missing: environment release is limited to main"
+fix 'repos/o/r/environments/release/secrets?per_page=1' '{"total_count": 0, "secrets": []}'
+expect "environment with no secret isn't checked" 0 "$G" --repo o/r
+rm "$FIX/repos_o_r_environments_release_secrets_per_page_1"
+expect "environment secrets unreadable" 3 "$G" --repo o/r
 
 expect "unreadable repo" 3 "$G" --repo o/other
 expect "unknown argument" 3 "$G" --nope

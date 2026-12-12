@@ -1,10 +1,10 @@
 name: Review gate
 
-# Sets the review-gate status that main's ruleset requires on every PR. It passes when an admin approved the PR's
+# Sets the review-gate status that The default branch's ruleset requires on every PR. It passes when an admin approved the PR's
 # latest commit, or when an admin opened the PR from this repository and admins made every push to its branch.
 # In that case the approver app also approves the PR, so it can auto-merge once its checks pass. See github.md in the engineering rules (Review gate).
 #
-# workflow_run runs this file and its script as they are on main, never a PR's copy, so a PR can't change the gate.
+# workflow_run runs this file and its script as they are on the default branch, never a PR's copy, so a PR can't change the gate.
 # A fork's PR can't set the status either: its own runs get a read-only token.
 on:
   workflow_run:
@@ -44,7 +44,7 @@ jobs:
     # Only when admins made every push, and only once the app is set up.
     if: needs.gate.outputs.approve && vars.APPROVER_APP_CLIENT_ID != ''
     runs-on: ubuntu-latest
-    # Holds the approver app's key, and only main can use it.
+    # Holds the approver app's key, and only the default branch can use it.
     environment: approver-app
     # The job's own token does the reads. The app's token only approves.
     permissions:

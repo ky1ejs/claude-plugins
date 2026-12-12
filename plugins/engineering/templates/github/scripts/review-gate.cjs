@@ -1,6 +1,6 @@
 // The review gate, run by .github/workflows/review-gate.yml through actions/github-script. See github.md in the engineering rules (Review gate).
 //
-// main's ruleset requires the review-gate commit status. It passes when an admin approved the PR's latest commit,
+// The default branch's ruleset requires the review-gate commit status. It passes when an admin approved the PR's latest commit,
 // or when an admin opened the PR from this repository and admins made every push to its branch. In that case the
 // approver app also approves the PR, so it can auto-merge once its checks pass.
 //
