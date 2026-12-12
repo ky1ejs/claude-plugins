@@ -1,0 +1,11 @@
+# Keeps the GitHub Actions in .github/workflows pinned to current commits.
+# Dependabot bumps each commit SHA and the version comment beside it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
