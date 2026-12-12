@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout with history
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -28,7 +28,7 @@ jobs:
   harness:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Shellcheck
         run: git ls-files -z '*.sh' | xargs -0 shellcheck -x
@@ -41,3 +41,9 @@ jobs:
 
       - name: Cold-review tests
         run: plugins/cold-review/tests/run.sh
+
+      - name: Engineering checks tests
+        run: plugins/engineering/tests/run.sh
+
+      - name: Actions pinned to a commit SHA
+        run: bash plugins/engineering/checks/check-actions-pinned.sh

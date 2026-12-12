@@ -19,6 +19,7 @@ Read only the area your task touches. Each file beside this one is one area:
 - **Follow the rule unless its reason doesn't hold here.** When you depart from one, say so in the pull request: which rule, and why its reason doesn't apply. If the choice will last, record it as a decision record in `docs/decisions/` (see `any-tech.md`, Repository), so the next agent doesn't undo it or ask again.
 - **The repo's own guidance wins.** Where the repo's agent guidance or a decision record in it settles a point differently, follow the repo and don't raise it again.
 - **Fix it when you are already there.** If your task touches something a rule covers and the repo breaks the rule, fix it in your change when the fix is small and inside your task's scope. Otherwise name it in the pull request as a follow-up, so it isn't lost.
+- **Some rules can be checked in CI.** The plugin's `checks/` folder has optional scripts for the rules a script can see, such as release artifact verification and a committed Xcode project. A repo opts in by copying them; its README says how. When you set up CI or a release for a repo, offer them.
 - **Some rules need a person first.** Signing identities, certificates, app registrations, storage buckets and protected CI environments are set up by a person with the right access. List what the work needs from a person before you start, not when you stall on it.
 
 ## Reviewing against them
