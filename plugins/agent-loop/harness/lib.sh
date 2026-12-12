@@ -138,3 +138,78 @@ al_finish() {
   al_allow
 }
 
+
+# --- CI workflows (LOOP.md: Hard stops) ----------------------------------------
+#
+# The loop may add and change GitHub Actions workflows, except the gate
+# workflows: loop-review.yml (templates/ci/loop-review.yml) and each file a
+# "- gate-workflow:" line in GOAL.md names. Workflow content it writes may not
+# reach for the powers that could pass its own gate: a write token, the base
+# repo's trigger context, commit statuses or check runs, the loop-review check,
+# repo secrets, or a PR review or merge. Other CI systems keep a full stop,
+# since their gate jobs share one file or folder with the rest.
+
+# shellcheck disable=SC2034 # read by hard-stops.sh and merge-gate.sh
+AL_OTHER_CI_RE='(^|/)\.gitlab-ci\.yml$|(^|/)\.circleci(/|$)|(^|/)\.buildkite(/|$)'
+
+# al_gate_workflows: the gate workflows' file names, one per line.
+al_gate_workflows() {
+  printf '%s\n' loop-review.yml loop-review.yaml
+  al_settings gate-workflow | sed -E 's#.*/##' | grep -v '^$'
+}
+
+# al_is_workflow_path <path>: the path is a GitHub Actions workflow file.
+al_is_workflow_path() {
+  case "$1" in .github/workflows/?*|*/.github/workflows/?*) return 0 ;; esac
+  return 1
+}
+
+# al_is_gate_path <path>: the path is a gate workflow, a pattern that may match
+# one, or a folder that holds them.
+al_is_gate_path() {
+  local p=$1 name g
+  while :; do case "$p" in */) p=${p%/} ;; *) break ;; esac; done
+  case "$p" in .github|*/.github|.github/workflows|*/.github/workflows) return 0 ;; esac
+  al_is_workflow_path "$p" || return 1
+  name=${p##*/}
+  case "$name" in *'*'*|*'?'*|*'['*) return 0 ;; esac
+  while IFS= read -r g; do
+    [ -n "$g" ] && [ "$name" = "$g" ] && return 0
+  done <<GATES_EOF
+$(al_gate_workflows)
+GATES_EOF
+  return 1
+}
+
+# al_workflow_risks: reads workflow text on stdin, such as the lines a change
+# adds, and prints one reason for each kind of content the loop may not write.
+al_workflow_risks() {
+  local t
+  t=$(cat)
+  printf '%s\n' "$t" | grep -Eq 'pull_request_target|workflow_run' \
+    && echo "runs on pull_request_target or workflow_run, with the base repo's token and secrets"
+  printf '%s\n' "$t" | grep -Eiq "write-all|:[[:space:]]*[\"']?write([\"'[:space:],}#]|\$)" \
+    && echo "grants a write permission"
+  printf '%s\n' "$t" | grep -Eq 'loop-review' \
+    && echo "names the loop-review check"
+  printf '%s\n' "$t" | grep -Eiq 'statuses|commit[-_]?status|check[-_]?runs?|check[-_]?suites?' \
+    && echo "posts or reads commit statuses or check runs"
+  printf '%s\n' "$t" | sed -E 's/secrets\.GITHUB_TOKEN//g' | grep -Eiq 'secrets' \
+    && echo "reads a repo secret other than GITHUB_TOKEN"
+  { printf '%s\n' "$t" | grep -Eq -- '--approve|APPROVE|mergePullRequest|PullRequestReview' \
+    || printf '%s\n' "$t" | grep -Eiq 'gh[[:space:]]+pr[[:space:]]+(review|merge)|pulls/[^[:space:]]*/(merge|reviews)|repos/[^[:space:]]*/merges([^[:alnum:]_]|$)'; } \
+    && echo "reviews, approves or merges a PR"
+  return 0
+}
+
+# al_workflow_file_risks: reads a whole workflow file on stdin. As
+# al_workflow_risks, and the file must set its token's permissions at the top,
+# since without them it gets the repo's default token, which may write.
+al_workflow_file_risks() {
+  local t
+  t=$(cat)
+  printf '%s\n' "$t" | al_workflow_risks
+  printf '%s\n' "$t" | grep -Eq '^permissions:' \
+    || echo "sets no top-level permissions:, so it gets the repo's default token, which may write"
+  return 0
+}

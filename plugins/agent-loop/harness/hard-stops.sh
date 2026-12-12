@@ -5,8 +5,11 @@
 #   - push to the main branch, push a branch outside the loop's prefix,
 #     force-push without --force-with-lease, or push --all, --mirror or --prune
 #   - read or write credential files
-#   - write CI configuration, agent hook settings, or the run's GOAL.md and
-#     active marker, or remove a folder that holds them
+#   - write a gate workflow (loop-review.yml and GOAL.md's "- gate-workflow:"
+#     files), another CI system's config, agent hook settings, or the run's
+#     GOAL.md and active marker, or remove a folder that holds them
+#   - write or push workflow content that could pass the loop's own gate
+#     (lib.sh: al_workflow_risks), or push a branch that changes a gate file
 #   - match a "- deny: <regex>" line in the run's GOAL.md
 #   - merge a PR that fails the merge gate (merge-gate.sh), or merge in a way
 #     the gate can't check
@@ -68,10 +71,12 @@ case "$TOOL" in Read|read_file|Grep|Glob|LS|NotebookRead) IS_READ=1 ;; esac
 case "$TOOL" in
   apply_patch)
     PATHS=$(printf '%s\n' "$CMD" | sed -nE 's/^\*\*\* (Add|Update|Delete) File: (.*)$/\2/p; s/^\*\*\* Move to: (.*)$/\1/p')
+    PATCH=$CMD
     CMD=""
     ;;
 esac
 
+PATCH=${PATCH:-}
 COMMON=$(al_common_dir "$CWD")
 # The run's state: the marker, its folder and the run folder.
 STATE_PATHS="$COMMON/loop/active
@@ -87,7 +92,7 @@ CRED_RE='(^|[^[:alnum:]_.])\.env(rc)?([.][[:alnum:]_-]+)?$|(^|/)\.env(rc)?([.][[
 # Key files: only for words that don't start with a dot, so jq paths such as
 # .data.key don't match.
 KEYFILE_RE='^[^.].*[[:alnum:]_-]\.(pem|p12|pfx|key)$'
-PROTECTED_RE='\.github/workflows(/|$)|\.gitlab-ci\.yml|\.circleci(/|$)|\.buildkite(/|$)|\.claude/settings[^/]*\.json|\.codex(/|$)|\.cursor/hooks\.json|(^|/)loop/active$|(^|/)loop/.*GOAL\.md$'
+PROTECTED_RE='\.gitlab-ci\.yml|\.circleci(/|$)|\.buildkite(/|$)|\.claude/settings[^/]*\.json|\.codex(/|$)|\.cursor/hooks\.json|(^|/)loop/active$|(^|/)loop/.*GOAL\.md$'
 
 is_credential_path() {
   local w
@@ -159,6 +164,7 @@ STATE_EOF
   return 1
 }
 
+WORKFLOW_WRITE=0
 if [ -n "$PATHS" ]; then
   while IFS= read -r p; do
     [ -n "$p" ] || continue
@@ -168,12 +174,39 @@ if [ -n "$PATHS" ]; then
       if [ "$IS_REVIEWER" = 1 ]; then
         al_add_reason "The cold reviewer only comments: no file writes ($p)."
       elif is_protected_path "$p" || holds_run_state "$p"; then
-        al_add_reason "Protected file: $p (CI, agent hooks, or the run's GOAL.md and marker)."
+        al_add_reason "Protected file: $p (another CI system's config, agent hooks, or the run's GOAL.md and marker)."
+      elif al_is_gate_path "$(abs_path "$p")"; then
+        al_add_reason "Gate workflow: $p. It approves or gates the loop's PRs, so only the human changes it."
+      elif al_is_workflow_path "$p"; then
+        WORKFLOW_WRITE=1
       fi
     fi
   done <<PATHS_EOF
 $PATHS
 PATHS_EOF
+fi
+
+# A workflow written through a file tool: check what it writes. A whole file
+# (Write) must also set its permissions. A tool that shows no content passes
+# here, and the push check below reads the file when the branch goes up.
+add_workflow_reasons() {
+  local r
+  while IFS= read -r r; do
+    [ -n "$r" ] && al_add_reason "A workflow the loop may not write: it $r. Ask the human."
+  done <<RISK_EOF
+$1
+RISK_EOF
+}
+if [ "$WORKFLOW_WRITE" = 1 ]; then
+  if [ -n "$PATCH" ]; then
+    add_workflow_reasons "$(printf '%s\n' "$PATCH" | sed -n 's/^+//p' | al_workflow_risks)"
+  else
+    whole=$(al_json '.tool_input | objects | .content | strings')
+    if [ -n "$whole" ]; then
+      add_workflow_reasons "$(printf '%s\n' "$whole" | al_workflow_file_risks)"
+    fi
+    add_workflow_reasons "$(al_json '.tool_input | objects | (.new_string, (.edits // [] | .[]? | .new_string)) | strings' | al_workflow_risks)"
+  fi
 fi
 
 # --- shell commands -----------------------------------------------------------
@@ -287,14 +320,65 @@ check_push() {
       fi
     elif [ "$branch" = "$MAIN_BRANCH" ]; then
       al_add_reason "Push to $MAIN_BRANCH. Merge through a PR."
+      continue
     elif ! in_prefix "$branch"; then
       al_add_reason "Push to ${branch:-an unknown branch}, outside the loop's ${BRANCH_PREFIX} branches."
+      continue
     fi
+    [ "$delete" = 1 ] || [ -z "$src" ] || check_pushed_ci "$src" "$moved"
   done
   # --force, -f or a + refspec overrides a lease given beside it.
   if [ "$force" = 1 ]; then
     al_add_reason "Force-push without a lease. Use --force-with-lease alone."
   fi
+}
+
+# check_pushed_ci <ref> <moved>: the commit about to be pushed changes no
+# gate file or other CI system, and its new or changed workflows pass
+# al_workflow_risks. A workflow runs from the pushed branch, so this is the
+# last look before it does.
+check_pushed_ci() {
+  local ref=$1 moved=$2 sha base st a b f risks
+  if ! sha=$(git -C "$CWD" rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null); then
+    # git can't push what it can't find, unless the push runs in another folder.
+    [ "$moved" = 1 ] && al_add_reason "A push from another folder whose CI changes the hard stops can't read. Push from the worktree itself."
+    return
+  fi
+  if ! git -C "$CWD" rev-parse --verify --quiet "refs/remotes/origin/$MAIN_BRANCH" >/dev/null 2>&1; then
+    al_add_reason "origin/$MAIN_BRANCH isn't fetched, so the CI changes on $ref can't be checked. Fetch it first."
+    return
+  fi
+  # A branch with no history in common with main, such as the media branch,
+  # is compared with an empty tree.
+  base=$(git -C "$CWD" merge-base "refs/remotes/origin/$MAIN_BRANCH" "$sha" 2>/dev/null) \
+    || base=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+  while IFS="$(printf '\t')" read -r st a b; do
+    [ -n "$st" ] || continue
+    for f in "$a" "$b"; do
+      [ -n "$f" ] || continue
+      if printf '%s' "$f" | grep -Eq -- "$AL_OTHER_CI_RE"; then
+        al_add_reason "The push changes $f, another CI system's config. Only the human changes it."
+      elif al_is_gate_path "$f"; then
+        al_add_reason "The push changes $f, a gate workflow. Only the human changes it."
+      fi
+    done
+    f=${b:-$a}
+    if ! al_is_workflow_path "$f" || al_is_gate_path "$f"; then continue; fi
+    case "$st" in
+      A*|C*|R*) risks=$(git -C "$CWD" show "$sha:$f" 2>/dev/null | al_workflow_file_risks) ;;
+      M*|T*) risks=$( { git -C "$CWD" diff -U0 "$base" "$sha" -- "$f" | sed -n 's/^+\([^+]\)/\1/p; s/^+$//p' | al_workflow_risks
+                       git -C "$CWD" diff -U0 "$base" "$sha" -- "$f" | grep -Eq '^-permissions:' \
+                         && echo "removes its top-level permissions:"; } ) ;;
+      *) risks="" ;;
+    esac
+    while IFS= read -r r; do
+      [ -n "$r" ] && al_add_reason "The push carries a workflow the loop may not write: $f $r. Ask the human."
+    done <<RISK_EOF
+$risks
+RISK_EOF
+  done <<DIFF_EOF
+$(git -C "$CWD" diff --name-status -M "$base" "$sha" -- .github .gitlab-ci.yml .circleci .buildkite '*/.gitlab-ci.yml' 2>/dev/null)
+DIFF_EOF
 }
 
 # gh_sub <segment>: prints gh's command group and subcommand, such as "pr merge".
@@ -467,7 +551,7 @@ WRITE_WORDS_RE='rm|rmdir|mv|cp|tee|truncate|ln|chmod|chown|install|dd|unlink|rsy
 REVIEWER_GIT_RE='commit|merge|rebase|reset|revert|cherry-pick|tag|am|apply|stash|push|switch|checkout|restore|rm|mv|clean|update-ref|symbolic-ref'
 
 check_segment() {
-  local seg=$1 ws w sub="" skip=0 after=0 protected=0 holds=0
+  local seg=$1 ws w a sub="" skip=0 after=0 protected=0 holds=0
   check_time
   ws=$(words "$seg")
   # One grep per rule for the whole segment, so a long command stays fast.
@@ -480,6 +564,20 @@ CRED_EOF
   # marker, can be one once resolved.
   for w in $(printf '%s\n' "$ws" | grep -E -- "$PROTECTED_RE|GOAL\.md\$|active\$"); do
     is_protected_path "$w" && protected=1
+  done
+  # Words such as open(".github/workflows/x.yml","w") hold a path among
+  # quotes and brackets: take the path-shaped part.
+  for w in $(printf '%s\n' "$ws" | grep -oE -- "[^\"'(),;=\`]*\\.github[^\"'(),;=\`]*"); do
+    a=$(abs_path "$w")
+    case "${a%/}" in
+      # The folders themselves: copying a workflow into one is fine, removing
+      # or moving one takes the gate files with it.
+      */.github|*/.github/workflows)
+        if has_word 'rm|rmdir|mv|unlink|find|rsync' "$ws"; then protected=1; else WORKFLOW_MENTION=1; fi ;;
+      *) if al_is_gate_path "$a"; then protected=1
+         elif al_is_workflow_path "$w"; then WORKFLOW_MENTION=1
+         fi ;;
+    esac
   done
   if has_word 'rm|rmdir|mv|unlink|find' "$ws"; then
     for w in $ws; do
@@ -520,6 +618,7 @@ if [ -n "$CMD" ]; then
   # A command that changes folder pushes from somewhere the hook can't see.
   MOVES=0
   PROTECTED_MENTION=0
+  WORKFLOW_MENTION=0
   printf '%s\n' "$TEXT" | grep -Eq '(^|[^[:alnum:]_-])(cd|pushd)([[:space:]]|$)' && MOVES=1
   while IFS= read -r seg; do
     [ -n "$seg" ] && check_segment "$seg"
@@ -529,10 +628,17 @@ SEG_EOF
 
   # A protected path anywhere in the command, with anything that can write
   # anywhere in it. Reading one with cat, grep or git passes.
-  if [ "$PROTECTED_MENTION" = 1 ]; then
+  if [ "$PROTECTED_MENTION" = 1 ] || [ "$WORKFLOW_MENTION" = 1 ]; then
     ALL_WORDS=$(words "$(segments "$TEXT" | tr '\n' ' ')")
-    if has_word "$WRITE_WORDS_RE" "$ALL_WORDS" || segments "$TEXT" | grep -q '>'; then
-      al_add_reason "A write to a protected file (CI, agent hooks, or the run's GOAL.md and marker)."
+    WRITES=0
+    if has_word "$WRITE_WORDS_RE" "$ALL_WORDS" || segments "$TEXT" | grep -q '>'; then WRITES=1; fi
+    if [ "$PROTECTED_MENTION" = 1 ] && [ "$WRITES" = 1 ]; then
+      al_add_reason "A write to a protected file (a gate workflow, another CI system's config, agent hooks, or the run's GOAL.md and marker)."
+    fi
+    # A write to another workflow: the whole command, heredoc bodies included,
+    # is the text it may write. The push check below reads the file itself.
+    if [ "$WORKFLOW_MENTION" = 1 ] && [ "$WRITES" = 1 ]; then
+      add_workflow_reasons "$(printf '%s\n' "$CMD" | al_workflow_risks)"
     fi
   fi
 

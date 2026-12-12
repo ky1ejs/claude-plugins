@@ -13,7 +13,7 @@
       "name": "agent-loop",
       "source": "./plugins/agent-loop",
       "description": "Runs a long goal as a loop of tracked tasks worked to merged PRs: intake that asks only for the gaps, tasks in the team's tracker, author subagents, a cold adversarial review on every PR, and a harness that enforces the hard stops and the merge gate",
-      "version": "0.10.0",
+      "version": "0.11.0",
       "displayName": "Agent Loop",
       "author": {
         "name": "Kyle Satti",
@@ -73,7 +73,7 @@
       "name": "cold-review",
       "source": "./plugins/cold-review",
       "description": "Cold adversarial review of a GitHub PR, on github.com or GitHub Enterprise: a reviewer with no knowledge of how the change was written runs the tests, tries to break it, and posts one comment-only review with confidence-filtered inline comments and a machine-readable verdict; run from a conversation, it then fixes, hands on or disputes every finding, replies on each thread and resolves the fixed ones",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "displayName": "Cold Review",
       "author": {
         "name": "Kyle Satti",

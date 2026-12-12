@@ -33,6 +33,7 @@ When you write `GOAL.md`, follow each value with its source in square brackets: 
 - Agent guidance file. **infer**
 - Merge method: squash, rebase or merge. **infer** from repo settings and recent merges
 - Merging deploys: no, or yes. **confirm**, inferred from CI and deploy config. A merge that deploys asks the human first unless this says the loop may merge anyway.
+- Workflow token: whether the token that pushes may write workflows (a classic token's `workflow` scope, a fine-grained token's "Workflows: Read and write", or an App's `workflows` permission). **infer** where `gh api -i user` shows scopes, otherwise **missing** until the first workflow push; needed only when the goal changes CI
 - Deploy commands the hard-stop hook blocks. **confirm**, inferred from CI and deploy scripts. Each becomes a `- deny:` line (see Harness settings).
 - Reverts allowed when main breaks. **default:** no, ask
 - Worktree folder and prefix. **default:** beside the main checkout, prefix `loop-`
@@ -90,3 +91,4 @@ The harness scripts read these lines, so write them exactly in this form: a list
 - `- may-merge-deploys: yes` only if the human said the loop may merge when merging deploys. **given**
 - `- require-ci: yes`. Set `no` only for a repo with no CI. **default**
 - `- reviewer-login: <login>` when the cold reviewer posts as its own account on the repo host. Only that account's reviews then count. **given**
+- `- gate-workflow: .github/workflows/<file>`, one line per workflow that approves, gates or reports on the loop's PRs besides `loop-review.yml`, which is always protected. The hook refuses any write to these, and the merge gate refuses a PR that changes one. **infer** from the workflows that post statuses, approve or merge, then **confirm**
